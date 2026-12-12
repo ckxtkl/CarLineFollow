@@ -35,7 +35,7 @@
  *   1 = 按键控制（按住 KEY_START/PB15 走，松开停）
  *   2 = 自动循环（上电就跑，不需要接按键，适合第一次验证电机）
  */
-#define MOTOR_TEST_MODE   3
+#define MOTOR_TEST_MODE   1
 
 
 
