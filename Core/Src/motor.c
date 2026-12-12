@@ -1,120 +1,105 @@
 /**
   ******************************************************************************
   * @file    motor.c
-  * @brief   双电机驱动实现
+  * @brief   双电机驱动实现（TB6612 / L298N 通用逻辑）
   *
-  * 输入速度范围 -100 ~ +100，内部映射到 PWM 计的 0 ~ MOTOR_PWM_MAX
-  *
-  * 真值表（以左电机为例）：
+  * 通道分配：右侧 = TIM1_CH1，左侧 = TIM1_CH2
+  * 真值表（以右侧为例）：
   *   IN1  IN2   状态
-  *    1    0    正转
+  *    1    0    正转（前进）
   *    0    1    反转
   *    0    0    滑行（自由停）
   *    1    1    刹车（短接电枢）
+  *
+  * 注意：左右电机减速箱镜像安装，同一组 IN1/IN2 电平下实际转向相反，
+  *       因此两侧的「前进组合」在 motor.h 里分别定义，可独立调整。
   ******************************************************************************
   */
 
 #include "motor.h"
 
-/* 内部：输出占空比 */
-static void motor_set_duty(TIM_HandleTypeDef *htim, uint32_t ch, uint16_t duty)
+/**
+  * @brief  取 PWM 满量程（ARR + 1）
+  */
+static uint32_t Motor_Period(TIM_HandleTypeDef *timer)
 {
-    if (duty > MOTOR_PWM_MAX) {
-        duty = MOTOR_PWM_MAX;
-    }
-    __HAL_TIM_SET_COMPARE(htim, ch, duty);
-}
-
-void Motor_Init(void)
-{
-    HAL_TIM_PWM_Start(MOTOR_TIM, MOTOR_L_CHANNEL);
-    HAL_TIM_PWM_Start(MOTOR_TIM, MOTOR_R_CHANNEL);
-    Motor_Stop();
-}
-
-void Motor_Left(int16_t speed)
-{
-    if (speed > 100)  speed = 100;
-    if (speed < -100) speed = -100;
-
-    if (speed > 0) {
-        HAL_GPIO_WritePin(MOTOR_L_IN1_PORT, MOTOR_L_IN1_PIN, GPIO_PIN_SET);
-        HAL_GPIO_WritePin(MOTOR_L_IN2_PORT, MOTOR_L_IN2_PIN, GPIO_PIN_RESET);
-    } else if (speed < 0) {
-        HAL_GPIO_WritePin(MOTOR_L_IN1_PORT, MOTOR_L_IN1_PIN, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(MOTOR_L_IN2_PORT, MOTOR_L_IN2_PIN, GPIO_PIN_SET);
-        speed = (int16_t)(-speed);
-    } else {
-        HAL_GPIO_WritePin(MOTOR_L_IN1_PORT, MOTOR_L_IN1_PIN, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(MOTOR_L_IN2_PORT, MOTOR_L_IN2_PIN, GPIO_PIN_RESET);
-    }
-
-    motor_set_duty(MOTOR_TIM, MOTOR_L_CHANNEL,
-                   (uint16_t)((uint32_t)speed * MOTOR_PWM_MAX / 100));
-}
-
-void Motor_Right(int16_t speed)
-{
-    if (speed > 100)  speed = 100;
-    if (speed < -100) speed = -100;
-
-    if (speed > 0) {
-        HAL_GPIO_WritePin(MOTOR_R_IN1_PORT, MOTOR_R_IN1_PIN, GPIO_PIN_SET);
-        HAL_GPIO_WritePin(MOTOR_R_IN2_PORT, MOTOR_R_IN2_PIN, GPIO_PIN_RESET);
-    } else if (speed < 0) {
-        HAL_GPIO_WritePin(MOTOR_R_IN1_PORT, MOTOR_R_IN1_PIN, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(MOTOR_R_IN2_PORT, MOTOR_R_IN2_PIN, GPIO_PIN_SET);
-        speed = (int16_t)(-speed);
-    } else {
-        HAL_GPIO_WritePin(MOTOR_R_IN1_PORT, MOTOR_R_IN1_PIN, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(MOTOR_R_IN2_PORT, MOTOR_R_IN2_PIN, GPIO_PIN_RESET);
-    }
-
-    motor_set_duty(MOTOR_TIM, MOTOR_R_CHANNEL,
-                   (uint16_t)((uint32_t)speed * MOTOR_PWM_MAX / 100));
-}
-
-void Motor_Stop(void)
-{
-    Motor_Left(0);
-    Motor_Right(0);
-}
-
-void Motor_Brake(void)
-{
-    HAL_GPIO_WritePin(MOTOR_L_IN1_PORT, MOTOR_L_IN1_PIN, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(MOTOR_L_IN2_PORT, MOTOR_L_IN2_PIN, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(MOTOR_R_IN1_PORT, MOTOR_R_IN1_PIN, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(MOTOR_R_IN2_PORT, MOTOR_R_IN2_PIN, GPIO_PIN_SET);
-    motor_set_duty(MOTOR_TIM, MOTOR_L_CHANNEL, MOTOR_PWM_MAX);
-    motor_set_duty(MOTOR_TIM, MOTOR_R_CHANNEL, MOTOR_PWM_MAX);
+    return (uint32_t)__HAL_TIM_GET_AUTORELOAD(timer) + 1U;
 }
 
 /**
-  * @brief  差速驱动
-  * @param  speed  前进速度 -100 ~ +100
-  * @param  turn   转向量   -100 ~ +100（正数右转，负数左转）
+  * @brief  百分比 → 比较值
   */
-void Car_Drive(int16_t speed, int16_t turn)
+static uint16_t Motor_PctToCompare(TIM_HandleTypeDef *timer, uint8_t pct)
 {
-    int16_t l = (int16_t)(speed - turn);
-    int16_t r = (int16_t)(speed + turn);
-
-    if (l > 100)  l = 100;
-    if (l < -100) l = -100;
-    if (r > 100)  r = 100;
-    if (r < -100) r = -100;
-
-    Motor_Left(l);
-    Motor_Right(r);
+    if (pct > MOTOR_DUTY_MAX) {
+        pct = MOTOR_DUTY_MAX;
+    }
+    return (uint16_t)((Motor_Period(timer) * (uint32_t)pct) / MOTOR_DUTY_MAX);
 }
 
-/**
-  * @brief  原地转圈
-  * @param  speed  正数右转，负数左转
-  */
-void Car_Spin(int16_t speed)
+HAL_StatusTypeDef Motor_Start(TIM_HandleTypeDef *timer)
 {
-    Motor_Left(speed);
-    Motor_Right((int16_t)(-speed));
+    HAL_StatusTypeDef st_right;
+    HAL_StatusTypeDef st_left;
+
+    if (timer == NULL) {
+        return HAL_ERROR;
+    }
+
+    /* 1. 先把两路比较值设为 0，避免启动瞬间输出占空比 */
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
+
+    /* 2. 分别启动两路 PWM */
+    st_right = HAL_TIM_PWM_Start(timer, MOTOR_CH_RIGHT);
+    st_left  = HAL_TIM_PWM_Start(timer, MOTOR_CH_LEFT);
+
+    /* 3. 任何一路失败：保持两路占空比为 0，返回错误 */
+    if ((st_right != HAL_OK) || (st_left != HAL_OK)) {
+        __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
+        __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
+        return HAL_ERROR;
+    }
+
+    return HAL_OK;
+}
+
+void Motor_SetForwardDuty(TIM_HandleTypeDef *timer, uint8_t left_pct, uint8_t right_pct)
+{
+    if (timer == NULL) {
+        return;
+    }
+
+    if (left_pct  > MOTOR_DUTY_MAX) {
+        left_pct  = MOTOR_DUTY_MAX;
+    }
+    if (right_pct > MOTOR_DUTY_MAX) {
+        right_pct = MOTOR_DUTY_MAX;
+    }
+
+    /* 1. 先把占空比归零，再切方向（避免切换瞬间出现两路同时导通的组合） */
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
+
+    /* 2. 设定前进方向 */
+    HAL_GPIO_WritePin(MOTOR_RIGHT_IN1_GPIO_Port, MOTOR_RIGHT_IN1_Pin, MOTOR_RIGHT_IN1_FWD);
+    HAL_GPIO_WritePin(MOTOR_RIGHT_IN2_GPIO_Port, MOTOR_RIGHT_IN2_Pin, MOTOR_RIGHT_IN2_FWD);
+
+    HAL_GPIO_WritePin(MOTOR_LEFT_IN1_GPIO_Port,  MOTOR_LEFT_IN1_Pin,  MOTOR_LEFT_IN1_FWD);
+    HAL_GPIO_WritePin(MOTOR_LEFT_IN2_GPIO_Port,  MOTOR_LEFT_IN2_Pin,  MOTOR_LEFT_IN2_FWD);
+
+    /* 3. 写入占空比：左值 → CH2，右值 → CH1 */
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  Motor_PctToCompare(timer, left_pct));
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, Motor_PctToCompare(timer, right_pct));
+}
+
+void Motor_Stop(TIM_HandleTypeDef *timer)
+{
+    if (timer == NULL) {
+        return;
+    }
+
+    /* 两路比较值归零 —— 电机失电滑行 */
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
 }

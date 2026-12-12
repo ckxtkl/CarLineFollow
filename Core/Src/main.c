@@ -31,6 +31,54 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* 电机测试模式：
+ *   1 = 按键控制（按住 KEY_START/PB15 走，松开停）
+ *   2 = 自动循环（上电就跑，不需要接按键，适合第一次验证电机）
+ */
+#define MOTOR_TEST_MODE   3
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* USER CODE END PD */
 
@@ -94,8 +142,17 @@ int main(void)
   MX_I2C1_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
-  Motor_Init();
-  /* USER CODE END 2 */
+  /* 启动两路 PWM。失败时占空比已归零，点亮 LED 并停在这里，不跑电机。 */
+  if (Motor_Start(&htim1) != HAL_OK)
+  {
+    HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
+    while (1)
+    {
+      /* PWM 启动失败：保持停机，等待复位 */
+    }
+  }
+  HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
+    /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -104,19 +161,116 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-      /* KEY_START(PB15) 按住才前进，松开立即停 —— 死人开关，防止车跑丢 */
-      if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_15) == GPIO_PIN_RESET)
+#if MOTOR_TEST_MODE == 1
+      /* ===== 模式 1：按键控制 =====
+       * KEY_START(PB15) 上拉，按住读 0
+       * 按住 → 两侧 40% 前进；松开 → 停
+       */
+      if (HAL_GPIO_ReadPin(KEY_START_GPIO_Port, KEY_START_Pin) == GPIO_PIN_RESET)
       {
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
-        Car_Drive(40, 0);
+        HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
+        Motor_SetForwardDuty(&htim1, 40, 40);   /* 左 40%，右 40% */
       }
       else
       {
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
-        Motor_Stop();
+        HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
+        Motor_Stop(&htim1);
+      }
+      HAL_Delay(10);
+
+#elif MOTOR_TEST_MODE == 2
+      /* ===== 模式 2：按任务书的四项试验顺序自动跑 =====
+       * ⚠️ 必须把车轮架空！
+       *
+       * 试验1  先右后左，各试一侧
+       * 试验2  两侧一起前进
+       * 试验3  占空比变化（30% → 60%，对比转速）
+       * 试验4  停转
+       */
+      HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
+
+      /* --- 试验1-a：只给右侧 30%，左侧 0 --- */
+      Motor_SetForwardDuty(&htim1, 0, 30);
+      HAL_Delay(3000);
+      Motor_Stop(&htim1);
+      HAL_Delay(1200);
+
+      /* --- 试验1-b：只给左侧 30%，右侧 0 --- */
+      Motor_SetForwardDuty(&htim1, 30, 0);
+      HAL_Delay(3000);
+      Motor_Stop(&htim1);
+      HAL_Delay(1200);
+
+      /* --- 试验2：两侧同时 30%，车应朝车头方向前进 --- */
+      Motor_SetForwardDuty(&htim1, 30, 30);
+      HAL_Delay(3000);
+      Motor_Stop(&htim1);
+      HAL_Delay(1200);
+
+      /* --- 试验3：30% 跑 2 秒，再 60% 跑 2 秒，听/看转速变化 --- */
+      Motor_SetForwardDuty(&htim1, 30, 30);
+      HAL_Delay(2000);
+      Motor_SetForwardDuty(&htim1, 60, 60);
+      HAL_Delay(2000);
+
+      /* --- 试验4：停转，确认四轮停下 --- */
+      Motor_Stop(&htim1);
+      HAL_Delay(3000);
+
+      HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
+      HAL_Delay(500);
+#else
+      /* ===== 模式 3：起转占空比扫描 =====
+       * 用途：找到「能稳定起转的最小占空比」，PR 里要填这个数。
+       *
+       * 流程：从 10% 开始，每档 +5%，一直到 60%。
+       *       每档：LED 闪 N 次（N = 档位序号）→ 跑 2 秒 → 停 1 秒
+       *
+       * 怎么看：数 LED 闪几次，第一次「轮子能转起来」的那个次数
+       *         对应占空比 = 10 + (N-1) × 5
+       *
+       *   闪 1 次 → 10%    闪 2 次 → 15%    闪 3 次 → 20%
+       *   闪 4 次 → 25%    闪 5 次 → 30%    闪 6 次 → 35%
+       *   闪 7 次 → 40%    ...
+       *
+       * ⚠️ 必须架空！最后会跑一次 60% 然后彻底停止。
+       */
+      {
+        uint8_t step;
+        uint8_t pct;
+        uint8_t n;
+
+        for (step = 0; step < 11; step++)      /* 10,15,...,60 共 11 档 */
+        {
+          pct = (uint8_t)(10 + step * 5);
+
+          /* 先用 LED 闪 (step+1) 次，报出当前档位 */
+          for (n = 0; n <= step; n++)
+          {
+            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
+            HAL_Delay(150);
+            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
+            HAL_Delay(150);
+          }
+          HAL_Delay(500);
+
+          /* 这一档跑 2 秒 */
+          Motor_SetForwardDuty(&htim1, pct, pct);
+          HAL_Delay(2000);
+
+          /* 停 1 秒 */
+          Motor_Stop(&htim1);
+          HAL_Delay(1000);
+        }
+
+        /* 全部结束，LED 长亮 3 秒提示扫完 */
+        HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
+        HAL_Delay(3000);
+        HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
+        HAL_Delay(1000);
       }
 
-      HAL_Delay(10);
+#endif
 
   }
   /* USER CODE END 3 */
