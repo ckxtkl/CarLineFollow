@@ -108,10 +108,21 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef* hi2c)
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
     /* Peripheral clock enable */
-    __HAL_RCC_I2C1_CLK_ENABLE();
-    /* USER CODE BEGIN I2C1_MspInit 1 */
-
-    /* USER CODE END I2C1_MspInit 1 */
+          __HAL_RCC_I2C1_CLK_ENABLE();
+      /* USER CODE BEGIN I2C1_MspInit 1 */
+      /* 打开内部上拉（约 30~50kΩ）。
+       * 循迹板若没有外部上拉电阻，I2C 总线无法把电平拉起来，
+       * 表现为所有地址都无应答。内部上拉虽弱，100kHz 短线通常够用。
+       */
+      {
+        GPIO_InitTypeDef gpio_pullup = {0};
+        gpio_pullup.Pin   = GPIO_PIN_6 | GPIO_PIN_7;
+        gpio_pullup.Mode  = GPIO_MODE_AF_OD;
+        gpio_pullup.Pull  = GPIO_PULLUP;
+        gpio_pullup.Speed = GPIO_SPEED_FREQ_HIGH;
+        HAL_GPIO_Init(GPIOB, &gpio_pullup);
+      }
+      /* USER CODE END I2C1_MspInit 1 */
 
   }
 
