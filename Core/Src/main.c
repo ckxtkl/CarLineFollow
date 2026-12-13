@@ -21,8 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "line_sensor.h"
-#include "motor.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,145 +45,6 @@ I2C_HandleTypeDef hi2c1;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
-
-/* ============================================================
- * 循迹参数（先按这套跑，偏了再调）
- *
- *   传感器映射（已实测）：
- *     bit7 = 最左探头 ... bit0 = 最右探头
- *     1 = 白底   0 = 黑线
- *     0xFF = 全白（线丢了）
- * ============================================================ */
-#define BASE_SPEED      42      /* 基础速度 % */
-#define TURN_MAX        70      /* 最大差速量 % */
-#define MIN_RUN         0       /* 内侧轮最低占空比（0=关闭）*/
-#define SEARCH_SPEED    70      /* 丢线搜索时的外侧轮速度 */
-#define LOST_SEARCH_MS  10000U  /* 丢线多久进入搜索（很大=关闭）*/
-#define KD_GAIN         2       /* 微分增益 */
-#define CTRL_PERIOD_MS  10U     /* 控制周期(ms) */
-
-/* 运行中的变量 */
-volatile uint8_t  g_raw   = 0xFF;   /* 最新传感器值 */
-volatile int8_t   g_err   = 0;      /* 当前误差 -7~+7 */
-volatile int8_t   g_last_err = 0;   /* 丢线时用 */
-volatile uint8_t  g_cnt    = 0;    /* 检测到黑的探头数 */
-
-static uint8_t  s_running = 0U;
-static uint8_t  s_key_prev = 1U;
-static uint32_t s_t_last = 0U;
-
-/* 黑匣子：记录最近 512 次原始读数 */
-volatile uint8_t  g_rec[512];
-volatile uint16_t g_rec_i = 0;
-
-static int16_t  s_pd_last = 0;
-static uint16_t s_lost_ms = 0;   /* 连续丢线时长 */   /* PD 微分用：上一次误差 */
-
-/* 一次控制更新：混合律（线性+平方）+ 微分 + 丢线搜索
- *
- *   正常跟线：turn = 混合律(err) + KD*(err-last)
- *   短暂丢线（<80ms）：沿用上次误差，速度减半
- *   长时间丢线（≥80ms）：进入搜索模式，朝上次偏差方向原地旋转找线
- *                        —— 这是过 U 型弯顶点的关键
- */
-static void Control_Update(void)
-{
-    uint8_t  raw;
-    uint8_t  cnt;
-    int16_t  err;
-    int16_t  e;
-    int16_t  ae;
-    int16_t  sq;
-    int16_t  de;
-    int32_t  t;
-    int16_t  turn;
-    int16_t  left;
-    int16_t  right;
-    uint8_t  base;
-
-    if (LineSensor_Read(&hi2c1, &raw) != HAL_OK)
-    {
-        Motor_Stop(&htim1);
-        return;
-    }
-    g_raw = raw;
-
-    /* 黑匣子：每次读数记一笔 */
-    g_rec[(uint16_t)(g_rec_i & 0x01FFU)] = raw;
-    g_rec_i = (uint16_t)(g_rec_i + 1U);
-
-    err = LineSensor_GetError(raw, &cnt);
-    g_cnt = cnt;
-
-    if (cnt == 0U)
-    {
-        /* ---------- 丢线 ---------- */
-        s_lost_ms = (uint16_t)(s_lost_ms + CTRL_PERIOD_MS);
-        de = 0;
-
-        if (s_lost_ms >= LOST_SEARCH_MS)
-        {
-            /* 长时间丢线：原地朝上次偏差方向旋转找线 */
-            if (g_last_err < 0)
-            {
-                left  = MIN_RUN;            /* 线在左边 → 左轮慢右轮快 = 左转 */
-                right = SEARCH_SPEED;
-            }
-            else
-            {
-                left  = SEARCH_SPEED;
-                right = MIN_RUN;
-            }
-            Motor_SetForwardDuty(&htim1, (uint8_t)left, (uint8_t)right);
-            return;
-        }
-
-        e    = g_last_err;
-        base = (uint8_t)(BASE_SPEED / 2U);
-    }
-    else
-    {
-        /* ---------- 正常跟线 ---------- */
-        s_lost_ms = 0U;
-        e    = err;
-        de   = (int16_t)(e - s_pd_last);
-        s_pd_last  = e;
-        g_last_err = (int8_t)e;
-        base = BASE_SPEED;
-    }
-
-    g_err = (int8_t)e;
-
-    /* 微分限幅 */
-    if (de >  7) de =  7;
-    if (de < -7) de = -7;
-
-    /* 混合律：60% 线性 + 40% 平方（保留小偏差响应）*/
-    ae = (e < 0) ? (int16_t)(-e) : e;
-    sq = (int16_t)((e * 3) + ((e * ae * 4) / 7));   /* -49 ~ +49 */
-    t  = ((int32_t)sq * TURN_MAX) / 49;
-
-    /* 微分项 */
-    t += (int32_t)de * KD_GAIN;
-
-    /* 限幅 */
-    if (t >  TURN_MAX) t =  TURN_MAX;
-    if (t < -TURN_MAX) t = -TURN_MAX;
-    turn = (int16_t)t;
-
-    left  = (int16_t)base + turn;
-    right = (int16_t)base - turn;
-
-    /* 上限 */
-    if (left  > 100) left  = 100;
-    if (right > 100) right = 100;
-
-    /* 下限（MIN_RUN = 0 时等价于「不小于 0」）*/
-    if (left  < MIN_RUN) left  = MIN_RUN;
-    if (right < MIN_RUN) right = MIN_RUN;
-
-    Motor_SetForwardDuty(&htim1, (uint8_t)left, (uint8_t)right);
-}
 
 /* USER CODE END PV */
 
@@ -234,12 +94,7 @@ int main(void)
   MX_I2C1_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
-  if (Motor_Start(&htim1) != HAL_OK)
-  {
-    HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
-    while (1) { }
-  }
-  s_t_last = HAL_GetTick();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -249,57 +104,6 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    {
-      uint8_t  key;
-      uint32_t now;
-
-      /* 按键：U8 开始 / U9 停止 */
-      key = (HAL_GPIO_ReadPin(KEY_START_GPIO_Port, KEY_START_Pin) == GPIO_PIN_RESET) ? 0U : 1U;
-      if ((s_key_prev == 1U) && (key == 0U))
-      {
-        s_running = 1U;
-        g_last_err = 0;
-        s_pd_last  = 0;
-        s_lost_ms  = 0;
-        g_rec_i    = 0;
-        s_t_last = HAL_GetTick();
-      }
-      s_key_prev = key;
-
-      if (HAL_GPIO_ReadPin(KEY_STOP_GPIO_Port, KEY_STOP_Pin) == GPIO_PIN_RESET)
-      {
-        s_running = 0U;
-        Motor_Stop(&htim1);
-      }
-
-      /* 10ms 控制节拍 */
-      now = HAL_GetTick();
-      if ((now - s_t_last) >= CTRL_PERIOD_MS)
-      {
-        s_t_last = now;
-
-        if (s_running)
-        {
-          HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
-          Control_Update();
-        }
-        else
-        {
-          Motor_Stop(&htim1);
-          /* 待机心跳 */
-          if ((now % 1000U) < 500U)
-          {
-            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
-          }
-          else
-          {
-            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_SET);
-          }
-        }
-      }
-
-      HAL_Delay(1U);
-    }
   }
   /* USER CODE END 3 */
 }
