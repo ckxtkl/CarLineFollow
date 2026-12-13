@@ -1,13 +1,19 @@
 /**
   ******************************************************************************
   * @file    motor.h
-  * @brief   双电机驱动（L298N / TB6612 通用）
+  * @brief   双电机驱动模块（TB6612）
   *
-  * 引脚分配（与 CarLineFollow.ioc 一致）：
-  *   左电机  IN1 = PB1    IN2 = PB5    PWM = TIM1_CH1 (PA8)
-  *   右电机  IN1 = PA10   IN2 = PB0    PWM = TIM1_CH2 (PA9)
+  * 引脚与通道分配（按任务书约定，勿随意更改）：
   *
-  * PWM：TIM1，PSC = 0，ARR = 399，时钟 8MHz → 20kHz
+  *   右侧 CN1/CN2 ：PWM = TIM1_CH1 (PA8)
+  *                   方向 = MOTOR_RIGHT_IN1 (PA10) / MOTOR_RIGHT_IN2 (PB0)
+  *   左侧 CN3/CN4 ：PWM = TIM1_CH2 (PA9)
+  *                   方向 = MOTOR_LEFT_IN1  (PB1)  / MOTOR_LEFT_IN2  (PB5)
+  *
+  * 方向脚宏来自 CubeMX 生成的 main.h。
+  *
+  * TIM1 ：PSC = 0，ARR = 399，时钟 8MHz → PWM 20kHz
+  *        比较值满量程 = ARR + 1 = 400
   ******************************************************************************
   */
 
@@ -20,38 +26,51 @@ extern "C" {
 
 #include "main.h"
 
-/* ---------- CubeMX 句柄（定义在 main.c，这里声明 extern） ---------- */
-extern TIM_HandleTypeDef htim1;
+/* ---------- PWM 通道（右 = CH1，左 = CH2）---------- */
+#define MOTOR_CH_RIGHT              TIM_CHANNEL_1
+#define MOTOR_CH_LEFT               TIM_CHANNEL_2
 
-/* ---------- 引脚定义 ---------- */
-#define MOTOR_L_IN1_PORT   GPIOB
-#define MOTOR_L_IN1_PIN    GPIO_PIN_1
+/* ---------- 前进方向组合 ----------
+ * 实车验证后如果发现某一侧在「前进」时反转，
+ * 只需把对应的 IN1/IN2 的 SET / RESET 对调，不用改接线。
+ */
+#define MOTOR_RIGHT_IN1_FWD         GPIO_PIN_SET
+#define MOTOR_RIGHT_IN2_FWD         GPIO_PIN_RESET
 
-#define MOTOR_L_IN2_PORT   GPIOB
-#define MOTOR_L_IN2_PIN    GPIO_PIN_5
+#define MOTOR_LEFT_IN1_FWD          GPIO_PIN_RESET
+#define MOTOR_LEFT_IN2_FWD          GPIO_PIN_SET
 
-#define MOTOR_R_IN1_PORT   GPIOA
-#define MOTOR_R_IN1_PIN    GPIO_PIN_10
-
-#define MOTOR_R_IN2_PORT   GPIOB
-#define MOTOR_R_IN2_PIN    GPIO_PIN_0
-
-/* PWM 定时器与通道 */
-#define MOTOR_TIM          (&htim1)
-#define MOTOR_L_CHANNEL    TIM_CHANNEL_1
-#define MOTOR_R_CHANNEL    TIM_CHANNEL_2
-
-/* ARR + 1，即 PWM 满量程 */
-#define MOTOR_PWM_MAX      400
+/* 占空比上限（百分比） */
+#define MOTOR_DUTY_MAX              100U
 
 /* ---------- 接口 ---------- */
-void Motor_Init(void);                    /* 启动 PWM，初始化到停止 */
-void Motor_Left(int16_t speed);           /* -100 ~ +100 */
-void Motor_Right(int16_t speed);          /* -100 ~ +100 */
-void Motor_Stop(void);                    /* 两轮刹车 */
-void Motor_Brake(void);                   /* 短接刹车（比 Stop 更快停） */
-void Car_Drive(int16_t speed, int16_t turn);  /* speed: 前进量, turn: 转向量 */
-void Car_Spin(int16_t speed);             /* 原地转圈，speed 正右负左 */
+
+/**
+  * @brief  启动两路 PWM。
+  *         先把两路比较值清零，再分别启动 CH1、CH2。
+  *         任一路启动失败时保持两路占空比为 0，并返回错误。
+  * @param  timer  TIM1 句柄
+  * @retval HAL_OK 成功；HAL_ERROR 失败
+  */
+HAL_StatusTypeDef Motor_Start(TIM_HandleTypeDef *timer);
+
+/**
+  * @brief  设置两侧前进占空比。
+  *         参数顺序固定为「左、右」。
+  *         比较值 = (ARR + 1) × 百分比 ÷ 100。
+  *         左值写入 CH2，右值写入 CH1。
+  *         切方向前先把两路占空比归零。
+  * @param  timer      TIM1 句柄
+  * @param  left_pct   左侧占空比 0~100（超过 100 按 100 处理）
+  * @param  right_pct  右侧占空比 0~100（超过 100 按 100 处理）
+  */
+void Motor_SetForwardDuty(TIM_HandleTypeDef *timer, uint8_t left_pct, uint8_t right_pct);
+
+/**
+  * @brief  停止：把两路比较值归零（电机断电滑行）。
+  * @param  timer  TIM1 句柄
+  */
+void Motor_Stop(TIM_HandleTypeDef *timer);
 
 #ifdef __cplusplus
 }
