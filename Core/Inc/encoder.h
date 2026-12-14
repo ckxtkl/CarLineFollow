@@ -5,7 +5,7 @@
   *
   * 引脚（已实测确认）：
   *   右侧编码器：PA0 (A相) / PA1 (B相) → TIM2 硬件编码器模式，四倍频
-  *   左侧编码器：PB8 (A相) / PB9 (B相) → 需外部中断软件解码（后续实现）
+  *   左侧编码器：PB8 (A相) / PB9 (B相) → EXTI 外部中断软件解码（二倍频）
   *
   * 计数方向：
   *   轮子正转（车前进方向）→ 计数增加
@@ -36,6 +36,21 @@ void Encoder_Init(void);
   * @brief  读取右侧编码器累计计数
   * @retval 带符号的脉冲数（正 = 前进方向）
   */
+/**
+  * @brief  初始化左侧编码器（PB8 = EXTI 双边沿，PB9 = 普通输入）
+  */
+void Encoder_InitLeft(void);
+
+/**
+  * @brief  读取左侧编码器累计计数
+  */
+int32_t Encoder_GetLeft(void);
+
+/**
+  * @brief  读取左侧编码器增量（测速用）
+  */
+int32_t Encoder_GetLeftDelta(void);
+
 int32_t Encoder_GetRight(void);
 
 /**
