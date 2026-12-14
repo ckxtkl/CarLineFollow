@@ -48,6 +48,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/motor.c
     Core/Src/line_sensor.c
     Core/Src/line_follow.c
+    Core/Src/encoder.c
 )
 
 # Add include paths

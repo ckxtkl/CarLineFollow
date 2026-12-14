@@ -103,3 +103,58 @@ void Motor_Stop(TIM_HandleTypeDef *timer)
     __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
     __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
 }
+
+void Motor_SetDuty(TIM_HandleTypeDef *timer, int8_t left_pct, int8_t right_pct)
+{
+    uint8_t l_abs;
+    uint8_t r_abs;
+
+    if (timer == NULL) {
+        return;
+    }
+
+    if(left_pct > 100) left_pct = 100;
+    if(right_pct > 100) right_pct = 100;
+    if(left_pct < -100) left_pct = -100;
+    if(right_pct < -100) right_pct = -100;
+
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, 0U);
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  0U);
+
+    /* ===== 左侧 ===== */
+    if (left_pct > 0) {
+        l_abs = left_pct;
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN1_GPIO_Port, MOTOR_LEFT_IN1_Pin, MOTOR_LEFT_IN1_FWD);
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN2_GPIO_Port, MOTOR_LEFT_IN2_Pin, MOTOR_LEFT_IN2_FWD);
+    }
+    else if (left_pct < 0) {
+        l_abs = -left_pct;
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN1_GPIO_Port, MOTOR_LEFT_IN1_Pin, MOTOR_LEFT_IN1_REV);
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN2_GPIO_Port, MOTOR_LEFT_IN2_Pin, MOTOR_LEFT_IN2_REV);
+    }
+    else {
+        l_abs = 0;
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN1_GPIO_Port, MOTOR_LEFT_IN1_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(MOTOR_LEFT_IN2_GPIO_Port, MOTOR_LEFT_IN2_Pin, GPIO_PIN_RESET);
+    }
+
+        /* ===== 右侧 ===== */
+    if (right_pct > 0) {
+        r_abs = right_pct;
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN1_GPIO_Port, MOTOR_RIGHT_IN1_Pin, MOTOR_RIGHT_IN1_FWD);
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN2_GPIO_Port, MOTOR_RIGHT_IN2_Pin, MOTOR_RIGHT_IN2_FWD);
+    }
+    else if (right_pct < 0) {
+        r_abs = -right_pct;
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN1_GPIO_Port, MOTOR_RIGHT_IN1_Pin, MOTOR_RIGHT_IN1_REV);
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN2_GPIO_Port, MOTOR_RIGHT_IN2_Pin, MOTOR_RIGHT_IN2_REV);
+    }
+    else {
+        r_abs = 0;
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN1_GPIO_Port, MOTOR_RIGHT_IN1_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(MOTOR_RIGHT_IN2_GPIO_Port, MOTOR_RIGHT_IN2_Pin, GPIO_PIN_RESET);
+    }
+
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_LEFT,  Motor_PctToCompare(timer, l_abs));
+    __HAL_TIM_SET_COMPARE(timer, MOTOR_CH_RIGHT, Motor_PctToCompare(timer, r_abs));
+}

@@ -40,6 +40,11 @@ extern "C" {
 #define MOTOR_LEFT_IN1_FWD          GPIO_PIN_RESET
 #define MOTOR_LEFT_IN2_FWD          GPIO_PIN_SET
 
+#define MOTOR_RIGHT_IN1_REV         GPIO_PIN_RESET
+#define MOTOR_RIGHT_IN2_REV         GPIO_PIN_SET
+
+#define MOTOR_LEFT_IN1_REV          GPIO_PIN_SET
+#define MOTOR_LEFT_IN2_REV          GPIO_PIN_RESET
 /* 占空比上限（百分比） */
 #define MOTOR_DUTY_MAX              100U
 
@@ -70,6 +75,8 @@ void Motor_SetForwardDuty(TIM_HandleTypeDef *timer, uint8_t left_pct, uint8_t ri
   * @brief  停止：把两路比较值归零（电机断电滑行）。
   * @param  timer  TIM1 句柄
   */
+void Motor_SetDuty(TIM_HandleTypeDef *timer, int8_t left_pct, int8_t right_pct);
+
 void Motor_Stop(TIM_HandleTypeDef *timer);
 
 #ifdef __cplusplus
