@@ -78,11 +78,9 @@ void Speed_Update(void)
     s_sum_r = (int16_t)(s_sum_r + er);
     if (s_sum_r >  SPEED_SUM_MAX) s_sum_r =  SPEED_SUM_MAX;
     if (s_sum_r < -SPEED_SUM_MAX) s_sum_r = -SPEED_SUM_MAX;
-    /* 3. P+I 控制：占空比 = 基础 + P增益 × 误差 + 积分和 / 除数
-     *    现在有两项：P 项（已有）+ I 项 s_sum_l / SPEED_KI_DIV
-     */
-    s_duty_l = SPEED_BASE+SPEED_KP*el+s_sum_l/SPEED_KI_DIV;   /* TODO: 填 P 控制的公式（临时值，写完替换）*/
-    s_duty_r = SPEED_BASE+SPEED_KP*er+s_sum_r/SPEED_KI_DIV ;   /* TODO: 同上 */
+    /* 3. P+I 控制：占空比 = 基础 + P增益 × 误差 + 积分和 / 积分除数 */
+    s_duty_l = SPEED_BASE + SPEED_KP * el + s_sum_l / SPEED_KI_DIV;
+    s_duty_r = SPEED_BASE + SPEED_KP * er + s_sum_r / SPEED_KI_DIV;
 
     /* 4. 限幅到 ±100 */
     if (s_duty_l >  100) s_duty_l =  100;

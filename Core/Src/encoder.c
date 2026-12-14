@@ -151,18 +151,13 @@ int32_t Encoder_GetLeftDelta(void)
 }
 
 /* ============================================================
- * TODO：你来写中断回调（判断方向）
+ * 左侧编码器中断回调（正交解码）
  *
- * 这是 HAL 库的「全局回调」，HAL_GPIO_EXTI_IRQHandler 会自动调它。
- * 函数名必须一字不差：HAL_GPIO_EXTI_Callback
- *
- * 要做的：
- *   1. 判断是不是 PB8 触发的（if (GPIO_Pin == GPIO_PIN_8)）
- *   2. 读 PB8 和 PB9 的当前电平
- *   3. 判断方向：
- *        A != B  →  s_left_cnt++
- *        A == B  →  s_left_cnt--
- *      （哪个方向对应 +，等实测再调，先按这个写）
+ * PB8 的电平变化（上升沿/下降沿）触发 EXTI8 → HAL_GPIO_EXTI_IRQHandler
+ * → 调用本回调。每次触发读 A、B 两相当前电平判断方向：
+ *   A == B  → s_left_cnt++（正转）
+ *   A != B  → s_left_cnt--（反转）
+ * 注：左侧电机为镜像安装，方向与右侧相反，以上方向已按实车测试修正。
  * ============================================================ */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
