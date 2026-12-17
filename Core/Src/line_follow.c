@@ -8,6 +8,7 @@
 #include "line_follow.h"
 #include "line_sensor.h"
 #include "motor.h"
+#include "speed.h"
 
 /* ---------- 模块内部状态 ---------- */
 static I2C_HandleTypeDef *s_i2c = NULL;
@@ -43,7 +44,8 @@ static void drive(uint8_t left, uint8_t right)
     {
         return;
     }
-    Motor_SetForwardDuty(s_tim, left, right);
+    Speed_SetTarget((int16_t)left, (int16_t)right);
+    Speed_Update();
 }
 
 /* ---------- 内部：丢线搜索 ---------- */
@@ -107,6 +109,8 @@ void LineFollow_Start(void)
     s_lost_ms  = 0U;
     s_last_err = 0;
     s_pd_last  = 0;
+
+    Speed_Init();       /* 清掉速度环的积分，避免带上次残留启动 */
 }
 
 void LineFollow_Stop(void)
