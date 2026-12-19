@@ -169,13 +169,21 @@ LineFollow_State_t LineFollow_Update(void)
         return LINE_FOLLOW_STOPPED;
     }
 
-    /* ---------- 读传感器 ---------- */
-    if (LineSensor_Read(s_i2c, &raw) != HAL_OK)
+    /* ---------- 读传感器（中断式异步接口）----------
+     * 队友把传感器改成了「StartRead 发起 / GetData 取结果」两步式：
+     *   GetData() == HAL_OK   → 新数据到了，存进 s_raw
+     *   GetData() == HAL_BUSY → 还没读完，沿用上次数据，继续控制
+     * 每轮结束都调一次 StartRead，空闲时会自动发起下一次读取
+     */
+    if (LineSensor_GetData(&raw) == HAL_OK)
     {
-        Motor_Stop(s_tim);
-        return s_state;
+        s_raw = raw;
     }
-    s_raw = raw;
+    else
+    {
+        raw = s_raw;
+    }
+    (void)LineSensor_StartRead(s_i2c);
 
     err = LineSensor_GetError(raw, &cnt);
     s_black = cnt;
