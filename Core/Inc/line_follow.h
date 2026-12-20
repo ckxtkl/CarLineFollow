@@ -56,14 +56,14 @@ typedef struct
 
 /* ---------- 默认参数 ---------- */
 #define LINE_FOLLOW_DEF_BASE_SPEED     42U
-#define LINE_FOLLOW_DEF_TURN_MAX       140U
+#define LINE_FOLLOW_DEF_TURN_MAX       200U
 #define LINE_FOLLOW_DEF_MIN_RUN        (-100)
 #define LINE_FOLLOW_DEF_KD_GAIN        6U
 #define LINE_FOLLOW_DEF_SEARCH_SPEED   70U
 #define LINE_FOLLOW_DEF_LOST_MS        80U
 
 /* |偏差| 达到这个值 → 直接原地转（一侧反转）*/
-#define LINE_FOLLOW_SPIN_ERR           7
+#define LINE_FOLLOW_SPIN_ERR           3
 #define LINE_FOLLOW_SPIN_SPEED         60
 
 /* ---------- 接口 ---------- */

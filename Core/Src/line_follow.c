@@ -51,7 +51,7 @@ static void drive(int16_t left, int16_t right)
 /* ---------- 内部：丢线搜索 ---------- */
 static void enter_search(void)
 {
-    int16_t inner = 0;
+    int16_t inner = -(int16_t)(s_cfg.search_speed / 2);   /* 反转 */
     int16_t outer = s_cfg.search_speed;
 
     if (s_last_err < 0)
