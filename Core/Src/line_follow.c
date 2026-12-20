@@ -51,8 +51,8 @@ static void drive(int16_t left, int16_t right)
 /* ---------- 内部：丢线搜索 ---------- */
 static void enter_search(void)
 {
-    uint8_t inner = s_cfg.min_run;
-    uint8_t outer = s_cfg.search_speed;
+    int16_t inner = 0;
+    int16_t outer = s_cfg.search_speed;
 
     if (s_last_err < 0)
     {
@@ -237,6 +237,18 @@ LineFollow_State_t LineFollow_Update(void)
 
     left  = (int16_t)base + turn;
     right = (int16_t)base - turn;
+
+    /* 偏差达到阈值 → 直接原地转（一侧正、一侧反）*/
+    if (e >= LINE_FOLLOW_SPIN_ERR)
+    {
+        left  =  LINE_FOLLOW_SPIN_SPEED;
+        right = -LINE_FOLLOW_SPIN_SPEED;
+    }
+    else if (e <= -LINE_FOLLOW_SPIN_ERR)
+    {
+        left  = -LINE_FOLLOW_SPIN_SPEED;
+        right =  LINE_FOLLOW_SPIN_SPEED;
+    }
 
     /* 上限 */
     if (left  > 100) left  = 100;

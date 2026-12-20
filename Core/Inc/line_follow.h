@@ -48,7 +48,7 @@ typedef struct
 {
     uint8_t  base_speed;    /* 基础占空比 0~100 */
     uint8_t  turn_max;      /* 最大差速 0~100 */
-    uint8_t  min_run;       /* 内侧轮最低占空比（0 = 不限制）*/
+    int8_t   min_run;       /* 内侧轮最低速度（可为负：负值 = 允许反转）*/
     uint8_t  kd_gain;       /* 微分增益（0 = 关闭微分）*/
     uint8_t  search_speed;  /* 丢线搜索时外侧轮占空比 */
     uint16_t lost_ms;       /* 丢线多久进入搜索模式（毫秒）*/
@@ -56,11 +56,15 @@ typedef struct
 
 /* ---------- 默认参数 ---------- */
 #define LINE_FOLLOW_DEF_BASE_SPEED     42U
-#define LINE_FOLLOW_DEF_TURN_MAX       70U
-#define LINE_FOLLOW_DEF_MIN_RUN        0U
-#define LINE_FOLLOW_DEF_KD_GAIN        2U
+#define LINE_FOLLOW_DEF_TURN_MAX       140U
+#define LINE_FOLLOW_DEF_MIN_RUN        (-100)
+#define LINE_FOLLOW_DEF_KD_GAIN        6U
 #define LINE_FOLLOW_DEF_SEARCH_SPEED   70U
 #define LINE_FOLLOW_DEF_LOST_MS        80U
+
+/* |偏差| 达到这个值 → 直接原地转（一侧反转）*/
+#define LINE_FOLLOW_SPIN_ERR           7
+#define LINE_FOLLOW_SPIN_SPEED         60
 
 /* ---------- 接口 ---------- */
 
