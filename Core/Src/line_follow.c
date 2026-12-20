@@ -38,7 +38,7 @@ static void config_default(LineFollow_Config_t *c)
 }
 
 /* ---------- 内部：输出左右占空比（含上下限保护）---------- */
-static void drive(uint8_t left, uint8_t right)
+static void drive(int16_t left, int16_t right)
 {
     if (s_tim == NULL)
     {
@@ -169,12 +169,7 @@ LineFollow_State_t LineFollow_Update(void)
         return LINE_FOLLOW_STOPPED;
     }
 
-    /* ---------- 读传感器（中断式异步接口）----------
-     * 队友把传感器改成了「StartRead 发起 / GetData 取结果」两步式：
-     *   GetData() == HAL_OK   → 新数据到了，存进 s_raw
-     *   GetData() == HAL_BUSY → 还没读完，沿用上次数据，继续控制
-     * 每轮结束都调一次 StartRead，空闲时会自动发起下一次读取
-     */
+    /* ---------- 读传感器（中断式异步接口）---------- */
     if (LineSensor_GetData(&raw) == HAL_OK)
     {
         s_raw = raw;
@@ -251,7 +246,7 @@ LineFollow_State_t LineFollow_Update(void)
     if (left  < (int16_t)s_cfg.min_run) left  = (int16_t)s_cfg.min_run;
     if (right < (int16_t)s_cfg.min_run) right = (int16_t)s_cfg.min_run;
 
-    drive((uint8_t)left, (uint8_t)right);
+    drive(left, right);
 
     return s_state;
 }
