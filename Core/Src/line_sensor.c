@@ -5,10 +5,11 @@
 
 // 循迹传感器读取状态
 typedef enum {
-    LINE_IDLE,   // 空闲，允许发起读取
-    LINE_BUSY,   // 正在进行 I2C 通信
-    LINE_READY,  // 接收完成，等待主循环处理
-    LINE_ERROR   // 通信异常，等待处理
+    LINE_IDLE,      // 空闲，允许发起读取
+    LINE_BUSY,      // 正在进行 I2C 通信
+    LINE_READY,     // 接收完成，等待主循环处理
+    LINE_ERROR,     // 通信异常，等待处理
+    LINE_ABORTING   // 正在终止通信
 } LineSensorState;
 
 // 读取状态，供主循环与中断回调共享
@@ -90,7 +91,32 @@ HAL_StatusTypeDef LineSensor_GetData(uint8_t *raw){
         case LINE_IDLE:
             return HAL_BUSY;
         case LINE_BUSY:
+
             if((HAL_GetTick() - line_start_tick) >= LINE_TIMEOUT_MS){
+
+                // 保存 I2C1 事件中断和错误中断的使能状态
+                uint32_t ev_enabled = NVIC_GetEnableIRQ(I2C1_EV_IRQn);
+                uint32_t er_enabled = NVIC_GetEnableIRQ(I2C1_ER_IRQn);
+                //中断保护(关闭中断)
+                HAL_NVIC_DisableIRQ(I2C1_EV_IRQn);
+                HAL_NVIC_DisableIRQ(I2C1_ER_IRQn);
+
+                // 临界区
+                if(line_state == LINE_BUSY){
+                    line_state = LINE_ABORTING;
+                }
+
+                // 恢复原来的中断使能状态
+                if(ev_enabled)
+                    HAL_NVIC_EnableIRQ(I2C1_EV_IRQn);
+
+                if(er_enabled)
+                    HAL_NVIC_EnableIRQ(I2C1_ER_IRQn);
+
+                // 如果通信已经完成或发生错误，留给下次调用处理
+                if(line_state != LINE_ABORTING)
+                    return HAL_BUSY;
+
                 // 尝试终止本次 I2C 通信
                 HAL_StatusTypeDef status = HAL_I2C_Master_Abort_IT(line_i2c, 0x12U << 1);
                 if(status == HAL_OK){
@@ -108,6 +134,20 @@ HAL_StatusTypeDef LineSensor_GetData(uint8_t *raw){
                 return HAL_ERROR;
             }
             return HAL_BUSY;
+        case LINE_ABORTING:
+            // 等待一段时间后再次尝试初始化
+            if((HAL_GetTick() - line_start_tick) < LINE_TIMEOUT_MS)
+                return HAL_BUSY;
+
+            // 尝试重新初始化 I2C
+            if(HAL_I2C_Init(line_i2c) == HAL_OK){
+                line_state = LINE_IDLE;
+                return HAL_BUSY;
+            }
+
+            // 初始化失败，重新计时
+            line_start_tick = HAL_GetTick();
+            return HAL_ERROR;
         case LINE_READY:
             *raw = line_raw;
             line_state = LINE_IDLE;
