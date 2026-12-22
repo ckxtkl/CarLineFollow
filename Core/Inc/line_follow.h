@@ -54,6 +54,20 @@ typedef struct
     uint16_t lost_ms;       /* 丢线多久进入搜索模式（毫秒）*/
 } LineFollow_Config_t;
 
+/* ---------- 赛道状态 ---------- */
+typedef enum{
+    TRACK_NORMAL,           // 正常循迹
+    TRACK_FORWARD_90_LEFT,  // 左转前补走
+    TRACK_FORWARD_90_RIGHT, // 右转前补走
+    TRACK_90_LEFT,          // 左直角转弯
+    TRACK_90_RIGHT,         // 右直角转弯
+    TRACK_RING_MERGE,       // 等待黑线汇合
+    TRACK_RING_SPLIT,       // 等待再次分叉
+    TRACK_RING_ENTER,       // 进入环岛
+    TRACK_RING_FOLLOW,      // 环内循迹
+    TRACK_RING_EXIT         // 驶出环岛
+} TrackState;
+
 /* ---------- 默认参数 ---------- */
 #define LINE_FOLLOW_DEF_BASE_SPEED     42U
 #define LINE_FOLLOW_DEF_TURN_MAX       200U
