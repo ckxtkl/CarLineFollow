@@ -21,7 +21,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "line_follow.h"
+#include "encoder.h"
+#include "motor.h"
+#include "speed.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -45,6 +48,22 @@ I2C_HandleTypeDef hi2c1;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
+
+#define CTRL_MS   10U
+#define REC_N     256U          /* 256 × 10ms = 2.56 秒历史 */
+
+volatile uint8_t  g_raw[REC_N];
+volatile int8_t   g_err[REC_N];
+volatile int16_t  g_dl[REC_N];
+volatile int16_t  g_dr[REC_N];
+volatile int16_t  g_ml[REC_N];
+volatile int16_t  g_mr[REC_N];
+volatile uint16_t g_n = 0;        /* 已记录数 */
+volatile uint8_t  g_full = 0;     /* 1 = 记录满了 */
+volatile uint8_t  g_started = 0;
+
+static uint32_t s_t_last = 0U;
+static uint8_t  s_key_prev = 1U;
 
 /* USER CODE END PV */
 
@@ -94,7 +113,14 @@ int main(void)
   MX_I2C1_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
-
+  if (Motor_Start(&htim1) != HAL_OK)
+  {
+    while (1) { }
+  }
+  Encoder_Init();
+  Encoder_InitLeft();
+  LineFollow_Init(&hi2c1, &htim1);
+  s_t_last = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -104,6 +130,51 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    {
+      uint8_t  key;
+      uint32_t now;
+
+      /* U8：开始，并清空记录 */
+      key = (HAL_GPIO_ReadPin(KEY_START_GPIO_Port, KEY_START_Pin) == GPIO_PIN_RESET) ? 0U : 1U;
+      if ((s_key_prev == 1U) && (key == 0U))
+      {
+        g_n = 0;
+        g_full = 0;
+        g_started = 1U;
+        LineFollow_Start();
+      }
+      s_key_prev = key;
+
+      /* U9：停止 */
+      if (HAL_GPIO_ReadPin(KEY_STOP_GPIO_Port, KEY_STOP_Pin) == GPIO_PIN_RESET)
+      {
+        LineFollow_Stop();
+      }
+
+      now = HAL_GetTick();
+      if ((now - s_t_last) >= CTRL_MS)
+      {
+        s_t_last = now;
+        LineFollow_Update();
+
+        if ((g_n < REC_N) && (g_started != 0U))
+        {
+          g_raw[g_n] = LineFollow_GetRaw();
+          g_err[g_n] = LineFollow_GetError();
+          g_dl[g_n]  = Speed_GetLeftDuty();
+          g_dr[g_n]  = Speed_GetRightDuty();
+          g_ml[g_n]  = Speed_GetLeft();
+          g_mr[g_n]  = Speed_GetRight();
+          g_n++;
+          if (g_n >= REC_N)
+          {
+            g_full = 1U;
+          }
+        }
+      }
+
+      HAL_Delay(1U);
+    }
   }
   /* USER CODE END 3 */
 }
