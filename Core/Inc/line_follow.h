@@ -120,6 +120,9 @@ LineFollow_State_t LineFollow_Update(void);
   */
 LineFollow_State_t LineFollow_GetState(void);
 
+/** @brief 读取赛道状态，供黑匣子记录。 */
+TrackState LineFollow_GetTrackState(void);
+
 /**
   * @brief  读取最近一次传感器原始值（0xFF = 全白，0x00 = 全黑）。
   */

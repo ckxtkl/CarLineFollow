@@ -1,4 +1,4 @@
-/**
+  /**
   ******************************************************************************
   * @file    line_follow.c
   * @brief   循迹控制模块实现
@@ -217,6 +217,11 @@ LineFollow_State_t LineFollow_GetState(void)
     return s_state;
 }
 
+TrackState LineFollow_GetTrackState(void)
+{
+    return s_track_state;
+}
+
 uint8_t LineFollow_GetRaw(void)
 {
     return s_raw;
@@ -347,20 +352,27 @@ LineFollow_State_t LineFollow_Update(void)
             if (status == HAL_OK){
                 uint8_t black = (uint8_t)~raw;
 
-                // 中间四路全部离开旧黑线
+                /// 中间四路全部离开旧黑线
                 if ((black & 0x3C) == 0){
                     s_left_old_line = 1;
                     s_capture_count = 0;
                 }
-                else if (s_left_old_line == 1){
+                // 中间两路捕获新黑线
+                else if (s_left_old_line && (black & 0x18U)){
                     s_capture_count++;
 
-                    // 连续两帧捕获新黑线
                     if (s_capture_count >= 2){
                         s_track_state = TRACK_NORMAL;
                         s_pd_last = (int8_t)err;
-                        break;
+                        s_last_err = (int8_t)err;
+
+                        // 清除速度环积分，停止当前转向指令
+                        drive(0, 0);
+                        return s_state;
                     }
+                }
+                else{
+                    s_capture_count = 0;
                 }
             }
             // 控制转向方向

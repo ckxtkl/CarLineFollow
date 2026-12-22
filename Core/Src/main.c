@@ -50,7 +50,7 @@ TIM_HandleTypeDef htim1;
 /* USER CODE BEGIN PV */
 
 #define CTRL_MS   10U
-#define REC_N     256U          /* 256 × 10ms = 2.56 秒历史 */
+#define REC_N     512U          /* 512 × 10ms ≈ 5.12 秒 */
 
 volatile uint8_t  g_raw[REC_N];
 volatile int8_t   g_err[REC_N];
@@ -58,6 +58,8 @@ volatile int16_t  g_dl[REC_N];
 volatile int16_t  g_dr[REC_N];
 volatile int16_t  g_ml[REC_N];
 volatile int16_t  g_mr[REC_N];
+volatile uint8_t  g_track[REC_N]; /* TrackState */
+volatile uint8_t  g_state[REC_N]; /* LineFollow_State_t */
 volatile uint16_t g_n = 0;        /* 已记录数 */
 volatile uint8_t  g_full = 0;     /* 1 = 记录满了 */
 volatile uint8_t  g_started = 0;
@@ -165,6 +167,8 @@ int main(void)
           g_dr[g_n]  = Speed_GetRightDuty();
           g_ml[g_n]  = Speed_GetLeft();
           g_mr[g_n]  = Speed_GetRight();
+          g_track[g_n] = (uint8_t)LineFollow_GetTrackState();
+          g_state[g_n] = (uint8_t)LineFollow_GetState();
           g_n++;
           if (g_n >= REC_N)
           {
