@@ -29,6 +29,8 @@ static uint32_t   s_forward_start = 0;              /* 	补走开始时间 */
 static uint32_t   s_turn_start = 0;                 /* 	转向开始时间 */
 static uint8_t    s_left_old_line = 0;              /* 是否已经离开原有黑线 */
 static uint8_t    s_capture_count = 0;              /* 连续捕获黑线次数 */
+static uint8_t    s_turn_lock = 0;                    // 直角防重复识别锁
+static uint32_t   s_turn_lock_start = 0;              // 锁定开始时间
 
 static int8_t   s_ring_side = 0;    // 环岛方向，左-1，右1
 static uint32_t s_ring_start = 0;   // 环岛入口识别开始时间
@@ -198,6 +200,7 @@ void LineFollow_Start(void)
     s_pd_last  = 0;
     s_track_state = TRACK_NORMAL;
     s_ring_lock = 0;
+    s_turn_lock = 0;
 
     Speed_Init();       /* 清掉速度环的积分，避免带上次残留启动 */
 }
@@ -302,10 +305,17 @@ LineFollow_State_t LineFollow_Update(void)
     }
     
 
+    /* ---------- 直角防重复识别 ---------- */
+    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 300U){
+        s_turn_lock = 0;
+    }
+
     /* ---------- 直角识别 ---------- */
-    if(s_track_state == TRACK_NORMAL && status == HAL_OK){
-        // 调用 search_90() 更新赛道状态
-        s_track_state = search_90(raw, s_black);
+    if (s_track_state == TRACK_NORMAL && status == HAL_OK){
+        // 未锁定时才允许识别直角
+        if (!s_turn_lock){
+            s_track_state = search_90(raw, s_black);
+        }
 
         // 十字路口保持正常速度直行
         if (s_track_state == TRACK_NORMAL && cnt >= 7)
@@ -366,6 +376,10 @@ LineFollow_State_t LineFollow_Update(void)
                         s_pd_last = (int8_t)err;
                         s_last_err = (int8_t)err;
 
+                        // 直角转向完成，暂时禁止重复识别
+                        s_turn_lock = 1;
+                        s_turn_lock_start = HAL_GetTick();
+
                         // 清除速度环积分，停止当前转向指令
                         drive(0, 0);
                         return s_state;
@@ -394,8 +408,9 @@ LineFollow_State_t LineFollow_Update(void)
             if(s_track_state == TRACK_RING_MERGE && status == HAL_OK){
                 uint8_t black = (uint8_t)~raw;
 
-                //分叉消失，且中间仍有黑线
-                if(count_black_runs(raw) == 1 && (black & 0x18) != 0U && cnt < 7U){
+                // 第一次分叉结束，黑线重新收窄
+                if (count_black_runs(raw) == 1U &&
+                    (black & 0x18U) != 0U && cnt <= 3U){
                     s_ring_count++;
                     
                     //2帧判断
@@ -409,9 +424,14 @@ LineFollow_State_t LineFollow_Update(void)
                     s_ring_count = 0;
                 }
             }
-            // 判断是否再次出现同侧分叉
-            else if (s_track_state == TRACK_RING_SPLIT && status == HAL_OK){
-                if (cnt < 7U && fork_side(raw) == s_ring_side){
+            // 判断黑线是否再次向环岛方向扩宽
+                else if (s_track_state == TRACK_RING_SPLIT && status == HAL_OK){
+                    uint8_t black = (uint8_t)~raw;
+
+                    if (cnt >= 5U && cnt < 7U &&
+                        (black & 0x18U) &&
+                        ((s_ring_side < 0 && (black & 0xC0U)) ||
+                        (s_ring_side > 0 && (black & 0x03U)))){
                     s_ring_count++;
 
                     // 连续两帧确认第二次分叉
@@ -441,8 +461,10 @@ LineFollow_State_t LineFollow_Update(void)
             if (status == HAL_OK){
                 uint8_t runs = count_black_runs(raw);
 
-                // 判断是否只剩一段窄黑线
-                if (runs == 1 && cnt <= 3){
+                // 入环至少150ms后，检测中间是否重新捕获单段黑线
+            if (HAL_GetTick() - s_ring_start >= 150U &&
+                runs == 1U && cnt <= 3U &&
+                ((~raw & 0x18U) != 0U)){
                     s_ring_count++;
 
                     // 连续两帧确认入环完成
