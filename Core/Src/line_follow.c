@@ -6,6 +6,11 @@
   */
 
 #include "line_follow.h"
+
+/* 1 = 启用队友的赛道状态机（直角/十字/环岛）；0 = 不用，回到纯 err 的 PD + SPIN */
+#define TRACK_SM_90_ENABLE    0    /* 直角状态机：0=不用（用 err PD + SPIN）*/
+#define TRACK_SM_RING_ENABLE  1    /* 环岛状态机：1=启用 */
+
 #include "line_sensor.h"
 #include "motor.h"
 #include "speed.h"
@@ -284,7 +289,7 @@ LineFollow_State_t LineFollow_Update(void)
     }
 
     /* ---------- 环岛入口识别 ---------- */
-    if (s_track_state == TRACK_NORMAL && status == HAL_OK && !s_ring_lock){
+    if (TRACK_SM_RING_ENABLE && s_track_state == TRACK_NORMAL && status == HAL_OK && !s_ring_lock){
 
         //判断分叉并避免抢占十字路口的判断
         int8_t side = (cnt < 7U) ? fork_side(raw) : 0; 
@@ -303,7 +308,7 @@ LineFollow_State_t LineFollow_Update(void)
     
 
     /* ---------- 直角识别 ---------- */
-    if(s_track_state == TRACK_NORMAL && status == HAL_OK){
+    if (TRACK_SM_90_ENABLE && s_track_state == TRACK_NORMAL && status == HAL_OK){
         // 调用 search_90() 更新赛道状态
         s_track_state = search_90(raw, s_black);
 
