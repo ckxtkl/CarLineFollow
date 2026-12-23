@@ -8,7 +8,7 @@
 #include "line_follow.h"
 
 /* 1 = 启用队友的赛道状态机（直角/十字/环岛）；0 = 不用，回到纯 err 的 PD + SPIN */
-#define TRACK_SM_90_ENABLE    0    /* 直角状态机：0=不用（用 err PD + SPIN）*/
+#define TRACK_SM_90_ENABLE    1    /* 直角状态机：0=不用（用 err PD + SPIN）*/
 #define TRACK_SM_RING_ENABLE  1    /* 环岛状态机：1=启用 */
 
 #include "line_sensor.h"
@@ -634,19 +634,30 @@ LineFollow_State_t LineFollow_Update(void)
     if (t < -(int32_t)s_cfg.turn_max) t = -(int32_t)s_cfg.turn_max;
     turn = (int16_t)t;
 
+    /* 直角转完、锁定期内：差速限到 ±base/2（温和修正，不再原地转） */
+    if (s_turn_lock)
+    {
+        int16_t lim = (int16_t)(s_cfg.base_speed / 2U);
+        if (turn >  lim) turn =  lim;
+        if (turn < -lim) turn = -lim;
+    }
+
     left  = (int16_t)base + turn;
     right = (int16_t)base - turn;
 
-    /* 偏差达到阈值 → 直接原地转（一侧正、一侧反）*/
-    if (e >= LINE_FOLLOW_SPIN_ERR)
+    /* 偏差达到阈值 → 直接原地转（一侧正、一侧反）—— 锁定期内不触发 */
+    if (!s_turn_lock)
     {
-        left  =  LINE_FOLLOW_SPIN_SPEED;
-        right = -LINE_FOLLOW_SPIN_SPEED;
-    }
-    else if (e <= -LINE_FOLLOW_SPIN_ERR)
-    {
-        left  = -LINE_FOLLOW_SPIN_SPEED;
-        right =  LINE_FOLLOW_SPIN_SPEED;
+        if (e >= LINE_FOLLOW_SPIN_ERR)
+        {
+            left  =  LINE_FOLLOW_SPIN_SPEED;
+            right = -LINE_FOLLOW_SPIN_SPEED;
+        }
+        else if (e <= -LINE_FOLLOW_SPIN_ERR)
+        {
+            left  = -LINE_FOLLOW_SPIN_SPEED;
+            right =  LINE_FOLLOW_SPIN_SPEED;
+        }
     }
 
     /* 上限 */
