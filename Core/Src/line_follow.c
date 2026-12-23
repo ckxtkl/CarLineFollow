@@ -315,7 +315,7 @@ LineFollow_State_t LineFollow_Update(void)
     
 
     /* ---------- 直角防重复识别 ---------- */
-    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 300U){
+    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 1200U){
         s_turn_lock = 0;
     }
 
@@ -474,8 +474,8 @@ LineFollow_State_t LineFollow_Update(void)
             if (status == HAL_OK){
                 uint8_t runs = count_black_runs(raw);
 
-                // 入环至少300ms后，检测中间是否重新捕获单段黑线
-            if (HAL_GetTick() - s_ring_start >= 300U &&
+                // 入环至少500ms后，检测中间是否重新捕获单段黑线
+            if (HAL_GetTick() - s_ring_start >= 500U &&
                 runs == 1U && cnt <= 3U &&
                 ((~raw & 0x18U) != 0U)){
                     s_ring_count++;
@@ -496,10 +496,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(0, 42);
+                drive(0, 60);
             }
             else{
-                drive(42, 0);
+                drive(60, 0);
             }
 
             return s_state;
