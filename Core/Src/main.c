@@ -25,6 +25,8 @@
 #include "encoder.h"
 #include "motor.h"
 #include "speed.h"
+#include "oled.h"
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -44,6 +46,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 I2C_HandleTypeDef hi2c1;
+I2C_HandleTypeDef hi2c2;   /* OLED 用 I2C2 (PB10/PB11) */
 
 TIM_HandleTypeDef htim1;
 
@@ -66,6 +69,8 @@ volatile uint8_t  g_started = 0;
 
 static uint32_t s_t_last = 0U;
 static uint8_t  s_key_prev = 1U;
+static uint8_t  s_oled_page = 0U;
+static uint8_t  s_oled_cnt  = 0U;
 
 /* USER CODE END PV */
 
@@ -73,6 +78,7 @@ static uint8_t  s_key_prev = 1U;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
+static void MX_I2C2_Init(void);
 static void MX_TIM1_Init(void);
 /* USER CODE BEGIN PFP */
 
@@ -113,6 +119,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_I2C1_Init();
+  MX_I2C2_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
   if (Motor_Start(&htim1) != HAL_OK)
@@ -122,6 +129,7 @@ int main(void)
   Encoder_Init();
   Encoder_InitLeft();
   LineFollow_Init(&hi2c1, &htim1);
+  OLED_Init(&hi2c2);                 /* SSD1306：没接会自己跳过 */
   s_t_last = HAL_GetTick();
   /* USER CODE END 2 */
 
@@ -174,6 +182,39 @@ int main(void)
           {
             g_full = 1U;
           }
+        }
+
+        /* ---------- OLED 调试屏：每 100ms 重建画面，每 10ms 刷 1 页 ---------- */
+        if (OLED_IsReady())
+        {
+          char line[24];
+
+          s_oled_cnt++;
+          if (s_oled_cnt >= 10U)
+          {
+            s_oled_cnt = 0U;
+            OLED_Clear();
+
+            snprintf(line, sizeof(line), "T:%u E:%d S:%u",
+                     (unsigned)LineFollow_GetTrackState(),
+                     (int)LineFollow_GetError(),
+                     (unsigned)LineFollow_GetState());
+            OLED_ShowString(0U, 0U, line);
+
+            snprintf(line, sizeof(line), "DL:%d DR:%d",
+                     (int)Speed_GetLeftDuty(), (int)Speed_GetRightDuty());
+            OLED_ShowString(0U, 1U, line);
+
+            snprintf(line, sizeof(line), "ML:%d MR:%d",
+                     (int)Speed_GetLeft(), (int)Speed_GetRight());
+            OLED_ShowString(0U, 2U, line);
+
+            snprintf(line, sizeof(line), "N:%u F:%u", (unsigned)g_n, (unsigned)g_full);
+            OLED_ShowString(0U, 3U, line);
+          }
+
+          OLED_FlushPage(s_oled_page);
+          s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
         }
       }
 
@@ -254,6 +295,28 @@ static void MX_I2C1_Init(void)
 
   /* USER CODE END I2C1_Init 2 */
 
+}
+
+/**
+  * @brief I2C2 Initialization Function —— OLED（SSD1306），PB10=SCL PB11=SDA，400kHz
+  * @param None
+  * @retval None
+  */
+static void MX_I2C2_Init(void)
+{
+  hi2c2.Instance = I2C2;
+  hi2c2.Init.ClockSpeed = 400000;
+  hi2c2.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c2.Init.OwnAddress1 = 0;
+  hi2c2.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c2.Init.OwnAddress2 = 0;
+  hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c2.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 
 /**
