@@ -50,6 +50,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/line_follow.c
     Core/Src/encoder.c
     Core/Src/speed.c
+    Core/Src/oled.c
 )
 
 # Add include paths
