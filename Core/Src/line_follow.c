@@ -202,6 +202,10 @@ void LineFollow_Start(void)
     s_ring_lock = 0;
     s_turn_lock = 0;
 
+    // 每次启动清除入环标志
+    HAL_GPIO_WritePin(LED_STATUS_GPIO_Port,
+                  LED_STATUS_Pin, GPIO_PIN_SET);
+
     Speed_Init();       /* 清掉速度环的积分，避免带上次残留启动 */
 }
 
@@ -410,7 +414,7 @@ LineFollow_State_t LineFollow_Update(void)
 
                 // 第一次分叉结束，黑线重新收窄
                 if (count_black_runs(raw) == 1U &&
-                    (black & 0x18U) != 0U && cnt <= 3U){
+                    (black & 0x18U) != 0U && cnt <= 4U){
                     s_ring_count++;
                     
                     //2帧判断
@@ -439,6 +443,10 @@ LineFollow_State_t LineFollow_Update(void)
                         s_track_state = TRACK_RING_ENTER;
                         s_ring_count = 0;
                         s_ring_start = HAL_GetTick();
+
+                        // 成功触发入环，点亮板载LED
+                        HAL_GPIO_WritePin(LED_STATUS_GPIO_Port,
+                                        LED_STATUS_Pin, GPIO_PIN_RESET);
                     }
                 }
                 else{
@@ -461,8 +469,8 @@ LineFollow_State_t LineFollow_Update(void)
             if (status == HAL_OK){
                 uint8_t runs = count_black_runs(raw);
 
-                // 入环至少150ms后，检测中间是否重新捕获单段黑线
-            if (HAL_GetTick() - s_ring_start >= 150U &&
+                // 入环至少300ms后，检测中间是否重新捕获单段黑线
+            if (HAL_GetTick() - s_ring_start >= 300U &&
                 runs == 1U && cnt <= 3U &&
                 ((~raw & 0x18U) != 0U)){
                     s_ring_count++;
@@ -483,10 +491,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(15, 42);
+                drive(0, 42);
             }
             else{
-                drive(42, 15);
+                drive(42, 0);
             }
 
             return s_state;
