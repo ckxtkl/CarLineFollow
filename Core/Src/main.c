@@ -71,6 +71,7 @@ static uint32_t s_t_last = 0U;
 static uint8_t  s_key_prev = 1U;
 static uint8_t  s_oled_page = 0U;
 static uint8_t  s_oled_cnt  = 0U;
+static uint8_t  s_flush_pend = 0U;   /* 这一拍要刷一页（等 I2C1 空了再刷） */
 
 // 赛道状态切换记录，停车后给 OLED 复盘用
 #define HIST_N   5U
@@ -162,7 +163,7 @@ int main(void)
   Encoder_Init();
   Encoder_InitLeft();
   LineFollow_Init(&hi2c1, &htim1);
-  OLED_Init(&hi2c2);                 /* SSD1306：没接会自己跳过 */
+  OLED_Init(&hi2c1);                 /* 和循迹共用 I2C1（PB6/PB7） */
   s_t_last = HAL_GetTick();
   /* USER CODE END 2 */
 
@@ -344,9 +345,16 @@ int main(void)
             }
           }
 
-          OLED_FlushPage(s_oled_page);
-          s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
+          s_flush_pend = 1U;       /* 打标记，等 I2C1 空闲时再刷 */
         }
+      }
+
+      /* 和循迹共用 I2C1：等它空闲（State == READY）才写 OLED */
+      if (s_flush_pend && OLED_IsReady() && (hi2c1.State == HAL_I2C_STATE_READY))
+      {
+        s_flush_pend = 0U;
+        OLED_FlushPage(s_oled_page);
+        s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
       }
 
       HAL_Delay(1U);
