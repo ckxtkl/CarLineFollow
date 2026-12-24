@@ -222,6 +222,21 @@ int main(void)
         s_t_last = now;
         LineFollow_Update();
 
+        TrackState track = LineFollow_GetTrackState();
+
+        if (track == TRACK_RING_MERGE ||
+    track == TRACK_RING_SPLIT ||
+    track == TRACK_RING_ENTER)
+        {
+            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port,
+                              LED_STATUS_Pin, GPIO_PIN_RESET);
+        }
+        else
+        {
+            HAL_GPIO_WritePin(LED_STATUS_GPIO_Port,
+                              LED_STATUS_Pin, GPIO_PIN_SET);
+        }
+
         if ((g_n < REC_N) && (g_started != 0U))
         {
           g_raw[g_n] = LineFollow_GetRaw();
