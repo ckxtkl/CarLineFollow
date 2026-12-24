@@ -70,7 +70,7 @@ typedef enum{
 
 /* ---------- 默认参数 ---------- */
 #define LINE_FOLLOW_DEF_BASE_SPEED     120U
-#define LINE_FOLLOW_DEF_TURN_MAX       200U
+#define LINE_FOLLOW_DEF_TURN_MAX       220U
 #define LINE_FOLLOW_DEF_MIN_RUN        (-100)
 #define LINE_FOLLOW_DEF_KD_GAIN        6U
 #define LINE_FOLLOW_DEF_SEARCH_SPEED   70U

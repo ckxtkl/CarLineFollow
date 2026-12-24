@@ -407,7 +407,7 @@ LineFollow_State_t LineFollow_Update(void)
                         s_turn_lock_start = HAL_GetTick();
 
                         // 直角出弯重新加速
-                        s_last_base = 50U;
+                        s_last_base = 65U;
 
                         // 清除转向期间积累的速度环积分
                         Speed_Init();
@@ -658,13 +658,13 @@ LineFollow_State_t LineFollow_Update(void)
         }
         else
         {
-            base = 65U;   // 弯道减速
+            base = 75U;   // 弯道减速
         }
     }
     /* 平滑加速，减速不受限制 */
-    if (base > s_last_base + 5U)
+    if (base > s_last_base + 8U)
     {
-        base = s_last_base + 5U;
+        base = s_last_base + 8U;
     }
 
     s_last_base = base;
