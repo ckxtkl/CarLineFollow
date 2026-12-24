@@ -374,17 +374,17 @@ LineFollow_State_t LineFollow_Update(void)
                 }
             }
 
-            // 第二阶段：离开黑线后额外补走60ms
+            // 第二阶段：离开黑线后额外补走190ms
             if (s_left_old_line &&
-                HAL_GetTick() - s_forward_start >= 60U){
+                HAL_GetTick() - s_forward_start >= 190U){
 
                 if (s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
-                    drive(-85, 85);
+                    drive(-115, 115);
                 }
                 else{
                     s_track_state = TRACK_90_RIGHT;
-                    drive(85, -85);
+                    drive(115, -115);
                 }
 
                 s_turn_start = HAL_GetTick();
@@ -392,7 +392,7 @@ LineFollow_State_t LineFollow_Update(void)
                 return s_state;
             }
 
-            drive(30, 30);
+            drive(60, 60);
             return s_state;
         case TRACK_90_LEFT:
         case TRACK_90_RIGHT:
@@ -442,9 +442,9 @@ LineFollow_State_t LineFollow_Update(void)
             }
             // 控制转向方向
             if (s_track_state == TRACK_90_LEFT)
-                drive(-85, 85);
+                drive(-95, 95);
             else
-                drive(85, -85);
+                drive(95, -95);
 
             return s_state;
 
