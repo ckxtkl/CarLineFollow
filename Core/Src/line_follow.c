@@ -24,6 +24,7 @@ static uint16_t           s_lost_ms = 0U;    /* 连续丢线累计时长 */
 static int8_t             s_last_err = 0;    /* 上一次偏差（丢线时用）*/
 static int8_t             s_pd_last  = 0;    /* 微分用：上上次偏差 */
 static uint8_t            s_last_base = 75U; // 上一次基础速度
+static int16_t            s_isum = 0;      // 直道误差积分（慢慢把车拉回中线）
 static int8_t             s_fork_last = 0;   // 上一帧分叉方向
 static uint32_t           s_fork_start = 0;  // 分叉保护开始时间
 
@@ -202,6 +203,7 @@ void LineFollow_Start(void)
     s_last_err = 0;
     s_pd_last  = 0;
     s_last_base = 75U;
+    s_isum = 0;
     s_track_state = TRACK_NORMAL;
     s_ring_lock = 0;
     s_turn_lock = 0;
@@ -698,6 +700,19 @@ LineFollow_State_t LineFollow_Update(void)
     if (ae <= 1 && !s_turn_lock){
         t /= 2;
     }
+
+    /* 新增：直道误差积分 —— 一直偏在同一边时慢慢加力，把车拉回中线 */
+    if ((ae <= 1) && (s_turn_lock == 0))
+    {
+        s_isum += e;
+        if (s_isum >  60) s_isum =  60;
+        if (s_isum < -60) s_isum = -60;
+    }
+    else
+    {
+        s_isum = 0;
+    }
+    t += s_isum / 4;
 
     /* 限幅 */
     if (t >  (int32_t)s_cfg.turn_max) t =  (int32_t)s_cfg.turn_max;
