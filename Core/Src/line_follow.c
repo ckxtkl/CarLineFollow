@@ -358,18 +358,33 @@ LineFollow_State_t LineFollow_Update(void)
     switch(s_track_state){
         case TRACK_FORWARD_90_LEFT:
         case TRACK_FORWARD_90_RIGHT:
-            drive(30, 30);
-            if(HAL_GetTick() - s_forward_start >= 100){
-                if(s_track_state == TRACK_FORWARD_90_LEFT){
+
+            // 补走期间检测到八路全白，立即转向
+            if (status == HAL_OK && ((~raw & 0x3CU) == 0U)){
+                if (s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
+                    drive(-75, 75);
                 }
                 else{
-                     s_track_state = TRACK_90_RIGHT;
+                    s_track_state = TRACK_90_RIGHT;
+                    drive(75, -75);
                 }
+
                 s_turn_start = HAL_GetTick();
-                s_left_old_line = 0;
+                s_left_old_line = 1;
                 s_capture_count = 0;
+                return s_state;
             }
+
+            // 补走200ms仍未确认直角，恢复普通循迹
+            if (HAL_GetTick() - s_forward_start >= 200U){
+                s_track_state = TRACK_NORMAL;
+                s_pd_last = (int8_t)err;
+                break;
+            }
+
+            // 继续向前补走
+            drive(30, 30);
             return s_state;
         case TRACK_90_LEFT:
         case TRACK_90_RIGHT:
@@ -389,7 +404,9 @@ LineFollow_State_t LineFollow_Update(void)
                     s_capture_count = 0;
                 }
                 // 中间两路捕获新黑线
-                else if (s_left_old_line && (black & 0x18U)){
+                else if (s_left_old_line &&
+                        (black & 0x18U) &&
+                        err >= -1 && err <= 1){
                     s_capture_count++;
 
                     if (s_capture_count >= 2){
@@ -417,9 +434,9 @@ LineFollow_State_t LineFollow_Update(void)
             }
             // 控制转向方向
             if (s_track_state == TRACK_90_LEFT)
-                drive(-50, 50);
+                drive(-75, 75);
             else
-                drive(50, -50);
+                drive(75, -75);
 
             return s_state;
 
@@ -561,7 +578,7 @@ LineFollow_State_t LineFollow_Update(void)
                     s_exit_turning = 1;
                 }
                 else{
-                    drive(30, 30);
+                    drive(50, 50);
                     return s_state;
                 }
             }
@@ -589,9 +606,9 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 差速转向，回到主线
             if (s_ring_side < 0)
-                drive(15, 42);
+                drive(22, 70);
             else
-                drive(42, 15);
+                drive(70, 22);
 
             return s_state;
 
