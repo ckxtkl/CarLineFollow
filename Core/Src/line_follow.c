@@ -6,11 +6,6 @@
   */
 
 #include "line_follow.h"
-
-/* 1 = 启用队友的赛道状态机（直角/十字/环岛）；0 = 不用，回到纯 err 的 PD + SPIN */
-#define TRACK_SM_90_ENABLE    1    /* 直角状态机：0=不用（用 err PD + SPIN）*/
-#define TRACK_SM_RING_ENABLE  1    /* 环岛状态机：1=启用 */
-
 #include "line_sensor.h"
 #include "motor.h"
 #include "speed.h"
@@ -302,7 +297,7 @@ LineFollow_State_t LineFollow_Update(void)
     }
 
     /* ---------- 环岛入口识别 ---------- */
-    if (TRACK_SM_RING_ENABLE && s_track_state == TRACK_NORMAL &&
+    if (s_track_state == TRACK_NORMAL &&
         status == HAL_OK && !s_ring_lock){
 
         int8_t side = (cnt < 7U) ? fork_side(raw) : 0;
@@ -331,12 +326,12 @@ LineFollow_State_t LineFollow_Update(void)
     
 
     /* ---------- 直角防重复识别 ---------- */
-    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 600U){
+    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 1200U){
         s_turn_lock = 0;
     }
 
     /* ---------- 直角识别 ---------- */
-    if (TRACK_SM_90_ENABLE && s_track_state == TRACK_NORMAL && status == HAL_OK){
+    if (s_track_state == TRACK_NORMAL && status == HAL_OK){
         // 直角未锁定且最近300ms没有检测到分叉
         if (!s_turn_lock && !s_ring_lock &&
             HAL_GetTick() - s_fork_start >= 300U){
@@ -424,7 +419,7 @@ LineFollow_State_t LineFollow_Update(void)
                         s_turn_lock_start = HAL_GetTick();
 
                         // 直角出弯重新加速
-                        s_last_base = 65U;
+                        s_last_base = 50U;
 
                         // 清除转向期间积累的速度环积分
                         Speed_Init();
@@ -535,10 +530,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(0, 80);
+                drive(0, 70);
             }
             else{
-                drive(80, 0);
+                drive(70, 0);
             }
 
             return s_state;
@@ -701,19 +696,11 @@ LineFollow_State_t LineFollow_Update(void)
     if (t < -(int32_t)s_cfg.turn_max) t = -(int32_t)s_cfg.turn_max;
     turn = (int16_t)t;
 
-    /* 直角转完、锁定期内：差速限到 ±base/2（温和修正，不再原地转） */
-    if (s_turn_lock)
-    {
-        int16_t lim = (int16_t)(s_cfg.base_speed / 2U);
-        if (turn >  lim) turn =  lim;
-        if (turn < -lim) turn = -lim;
-    }
-
     left  = (int16_t)base + turn;
     right = (int16_t)base - turn;
 
-    /* 环岛内部仅用普通 PD；锁定期内也不触发原地转 */
-    if (s_track_state != TRACK_RING_FOLLOW && !s_turn_lock)
+    /* 环岛内部仅使用普通PD循迹 */
+    if (s_track_state != TRACK_RING_FOLLOW)
     {
         if (e >= LINE_FOLLOW_SPIN_ERR)
         {
