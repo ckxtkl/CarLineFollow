@@ -331,7 +331,7 @@ LineFollow_State_t LineFollow_Update(void)
     
 
     /* ---------- 直角防重复识别 ---------- */
-    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 1200U){
+    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 600U){
         s_turn_lock = 0;
     }
 
@@ -363,8 +363,8 @@ LineFollow_State_t LineFollow_Update(void)
     switch(s_track_state){
         case TRACK_FORWARD_90_LEFT:
         case TRACK_FORWARD_90_RIGHT:
-            drive(30, 30);
-            if(HAL_GetTick() - s_forward_start >= 100){
+            drive(40, 40);
+            if(HAL_GetTick() - s_forward_start >= 60){
                 if(s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
                 }
@@ -422,9 +422,9 @@ LineFollow_State_t LineFollow_Update(void)
             }
             // 控制转向方向
             if (s_track_state == TRACK_90_LEFT)
-                drive(-50, 50);
+                drive(-60, 60);
             else
-                drive(50, -50);
+                drive(60, -60);
 
             return s_state;
 
@@ -518,10 +518,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(0, 70);
+                drive(0, 80);
             }
             else{
-                drive(70, 0);
+                drive(80, 0);
             }
 
             return s_state;
@@ -566,7 +566,7 @@ LineFollow_State_t LineFollow_Update(void)
                     s_exit_turning = 1;
                 }
                 else{
-                    drive(30, 30);
+                    drive(45, 45);
                     return s_state;
                 }
             }
@@ -594,9 +594,9 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 差速转向，回到主线
             if (s_ring_side < 0)
-                drive(15, 42);
+                drive(20, 50);
             else
-                drive(42, 15);
+                drive(50, 20);
 
             return s_state;
 
@@ -650,21 +650,21 @@ LineFollow_State_t LineFollow_Update(void)
     {
         if (ae == 0)
         {
-            base = 95U;  // 直道高速
+            base = 100U;  // 直道高速
         }
         else if (ae == 1)
         {
-            base = 80U;   // 小幅纠偏
+            base = 85U;   // 小幅纠偏
         }
         else
         {
-            base = 75U;   // 弯道减速
+            base = 80U;   // 弯道减速
         }
     }
     /* 平滑加速，减速不受限制 */
-    if (base > s_last_base + 8U)
+    if (base > s_last_base + 10U)
     {
-        base = s_last_base + 8U;
+        base = s_last_base + 10U;
     }
 
     s_last_base = base;
