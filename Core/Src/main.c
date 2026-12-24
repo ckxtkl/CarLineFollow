@@ -71,6 +71,22 @@ static uint32_t s_t_last = 0U;
 static uint8_t  s_key_prev = 1U;
 static uint8_t  s_oled_page = 0U;
 static uint8_t  s_oled_cnt  = 0U;
+static uint8_t  s_flush_pend = 0U;   /* 这一拍要刷一页（等 I2C1 空了再刷） */
+
+// 赛道状态切换记录，停车后给 OLED 复盘用
+#define HIST_N   5U
+static uint8_t  hist_state[HIST_N];   // 状态号
+static uint16_t hist_ms[HIST_N];      // 在这个状态待了多少 ms
+static uint8_t  hist_pos = 0U;        // 下一条写到哪
+static uint8_t  hist_cnt = 0U;        // 已经有几条
+
+static uint8_t  track_now  = 0U;      // 现在的 TrackState
+static uint8_t  track_last = 0U;      // 上一个
+static uint32_t track_t0   = 0U;      // 进现在这个状态的时间
+
+static uint8_t  oled_hist   = 0U;     // 0 实时页, 1 停车看记录
+static uint8_t  oled_sub    = 0U;     // 实时页的两个小页
+static uint8_t  oled_subcnt = 0U;
 
 /* USER CODE END PV */
 
@@ -86,6 +102,24 @@ static void MX_TIM1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+static const char *const track_names[] = {
+    "NORMAL", "FWD_90_L", "FWD_90_R", "90_LEFT", "90_RIGHT",
+    "RING_MERGE", "RING_SPLIT", "RING_ENTER", "RING_FOLLOW", "RING_EXIT"
+};
+static const char *const lf_names[] = { "STOP", "RUN", "SEARCH" };
+
+static const char *track_name(uint8_t st)
+{
+    if (st >= sizeof(track_names) / sizeof(track_names[0])) return "?";
+    return track_names[st];
+}
+
+static const char *lfstate_name(uint8_t st)
+{
+    if (st >= sizeof(lf_names) / sizeof(lf_names[0])) return "?";
+    return lf_names[st];
+}
 
 /* USER CODE END 0 */
 
@@ -129,7 +163,7 @@ int main(void)
   Encoder_Init();
   Encoder_InitLeft();
   LineFollow_Init(&hi2c1, &htim1);
-  OLED_Init(&hi2c2);                 /* SSD1306：没接会自己跳过 */
+  OLED_Init(&hi2c1);                 /* 和循迹共用 I2C1（PB6/PB7） */
   s_t_last = HAL_GetTick();
   /* USER CODE END 2 */
 
@@ -152,6 +186,15 @@ int main(void)
         g_full = 0;
         g_started = 1U;
         LineFollow_Start();
+
+        hist_cnt = 0U;
+        hist_pos = 0U;
+        oled_hist = 0U;
+        oled_sub = 0U;
+        oled_subcnt = 0U;
+        track_now = (uint8_t)TRACK_NORMAL;
+        track_last = (uint8_t)TRACK_NORMAL;
+        track_t0 = HAL_GetTick();
       }
       s_key_prev = key;
 
@@ -159,6 +202,7 @@ int main(void)
       if (HAL_GPIO_ReadPin(KEY_STOP_GPIO_Port, KEY_STOP_Pin) == GPIO_PIN_RESET)
       {
         LineFollow_Stop();
+        oled_hist = 1U;   // 停车了，切到切换记录页
       }
 
       now = HAL_GetTick();
@@ -199,10 +243,31 @@ int main(void)
           }
         }
 
-        /* ---------- OLED 调试屏：每 100ms 重建画面，每 10ms 刷 1 页 ---------- */
+        // 状态一变就记一条：记的是刚结束的那个状态，和它待了多久
+        {
+          uint8_t ts = (uint8_t)LineFollow_GetTrackState();
+
+          if (ts != track_now)
+          {
+            uint32_t dt = now - track_t0;
+            if (dt > 65535U) dt = 65535U;
+
+            hist_state[hist_pos] = track_now;
+            hist_ms[hist_pos] = (uint16_t)dt;
+            hist_pos++;
+            if (hist_pos >= HIST_N) hist_pos = 0U;
+            if (hist_cnt < HIST_N) hist_cnt++;
+
+            track_last = track_now;
+            track_now = ts;
+            track_t0 = now;
+          }
+        }
+
+        // OLED：100ms 重画一次整屏，10ms 发一页
         if (OLED_IsReady())
         {
-          char line[24];
+          char line[30];
 
           s_oled_cnt++;
           if (s_oled_cnt >= 10U)
@@ -210,27 +275,88 @@ int main(void)
             s_oled_cnt = 0U;
             OLED_Clear();
 
-            snprintf(line, sizeof(line), "T:%u E:%d S:%u",
-                     (unsigned)LineFollow_GetTrackState(),
-                     (int)LineFollow_GetError(),
-                     (unsigned)LineFollow_GetState());
-            OLED_ShowString(0U, 0U, line);
+            if (oled_hist == 0U)               // 实时页
+            {
+              oled_subcnt++;
+              if (oled_subcnt >= 20U)          // 2s 换个小页
+              {
+                oled_subcnt = 0U;
+                oled_sub ^= 1U;
+              }
 
-            snprintf(line, sizeof(line), "DL:%d DR:%d",
-                     (int)Speed_GetLeftDuty(), (int)Speed_GetRightDuty());
-            OLED_ShowString(0U, 1U, line);
+              if (oled_sub == 0U)
+              {
+                uint8_t raw = LineFollow_GetRaw();
+                char bits[9];
+                uint8_t bi;
 
-            snprintf(line, sizeof(line), "ML:%d MR:%d",
-                     (int)Speed_GetLeft(), (int)Speed_GetRight());
-            OLED_ShowString(0U, 2U, line);
+                for (bi = 0; bi < 8; bi++)
+                  bits[bi] = ((uint8_t)(~raw) & (uint8_t)(0x80U >> bi)) ? '1' : '0';
+                bits[8] = '\0';
 
-            snprintf(line, sizeof(line), "N:%u F:%u", (unsigned)g_n, (unsigned)g_full);
-            OLED_ShowString(0U, 3U, line);
+                snprintf(line, sizeof(line), "%-11s %s",
+                         track_name(track_now),
+                         lfstate_name((uint8_t)LineFollow_GetState()));
+                OLED_ShowString16(0U, 0U, line);
+
+                snprintf(line, sizeof(line), "%s E:%d N:%d", bits,
+                         (int)LineFollow_GetError(), (int)LineFollow_GetBlackCount());
+                OLED_ShowString16(0U, 2U, line);
+
+                snprintf(line, sizeof(line), "SPD:%4d %4d",
+                         (int)Speed_GetLeft(), (int)Speed_GetRight());
+                OLED_ShowString16(0U, 4U, line);
+
+                snprintf(line, sizeof(line), "PWM:%4d %4d",
+                         (int)Speed_GetLeftDuty(), (int)Speed_GetRightDuty());
+                OLED_ShowString16(0U, 6U, line);
+              }
+              else
+              {
+                snprintf(line, sizeof(line), "LAST: %s", track_name(track_last));
+                OLED_ShowString16(0U, 0U, line);
+
+                snprintf(line, sizeof(line), "TIME: %lu ms",
+                         (unsigned long)(now - track_t0));
+                OLED_ShowString16(0U, 2U, line);
+
+                snprintf(line, sizeof(line), "ERR:%d CNT:%d",
+                         (int)LineFollow_GetError(), (int)LineFollow_GetBlackCount());
+                OLED_ShowString16(0U, 4U, line);
+
+                snprintf(line, sizeof(line), "HIST:%u", (unsigned)hist_cnt);
+                OLED_ShowString16(0U, 6U, line);
+              }
+            }
+            else                              // 停车后：最近 4 条切换记录
+            {
+              uint8_t n = (hist_cnt < 4U) ? hist_cnt : 4U;
+              uint8_t k;
+
+              for (k = 0U; k < n; k++)
+              {
+                uint8_t idx = (uint8_t)((hist_pos + HIST_N - n + k) % HIST_N);
+                snprintf(line, sizeof(line), "%-11s%5ums",
+                         track_name(hist_state[idx]), (unsigned)hist_ms[idx]);
+                OLED_ShowString16(0U, (uint8_t)(k * 2U), line);
+              }
+              if (n == 0U)
+                OLED_ShowString16(0U, 0U, "NO HISTORY");
+            }
           }
 
-          OLED_FlushPage(s_oled_page);
-          s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
+          s_flush_pend = 1U;       /* 打标记，等 I2C1 空闲时再刷 */
         }
+      }
+
+      /* 和循迹共用 I2C1：等它空闲（State == READY）才写 OLED */
+      if (s_flush_pend && OLED_IsReady() &&
+    LineFollow_GetState() == LINE_FOLLOW_STOPPED &&
+    hi2c1.State == HAL_I2C_STATE_READY)
+      {
+        s_flush_pend = 0U;
+        OLED_FlushPage(s_oled_page);
+        s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
       }
 
       HAL_Delay(1U);

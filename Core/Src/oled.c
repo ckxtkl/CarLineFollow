@@ -207,3 +207,33 @@ void OLED_ShowString(uint8_t x, uint8_t page, const char *str)
         x = (uint8_t)(x + 6U);
     }
 }
+
+/* 6x8 的字库里每个字上下拉一倍，占 page 和 page+1（page 只能 0/2/4/6） */
+void OLED_ShowString16(uint8_t x, uint8_t page, const char *str)
+{
+    uint8_t c, ch, g, col, lo, hi;
+
+    if ((page + 1U) >= (uint8_t)OLED_PAGES) return;
+
+    while (*str != '\0')
+    {
+        ch = (uint8_t)*str++;
+        if ((ch < 0x20U) || (ch > 0x7EU)) ch = (uint8_t)' ';
+        if ((uint16_t)x + 6U > OLED_WIDTH) break;
+
+        for (col = 0U; col < 6U; col++)
+        {
+            g = s_font6x8[ch - 0x20U][col];
+            lo = 0U;
+            hi = 0U;
+            for (c = 0U; c < 4U; c++)
+            {
+                if (g & (uint8_t)(1U << c))              lo |= (uint8_t)(3U << (2U * c));
+                if (g & (uint8_t)(1U << (c + 4U)))       hi |= (uint8_t)(3U << (2U * c));
+            }
+            s_gram[page][x + col]        = lo;
+            s_gram[page + 1U][x + col]   = hi;
+        }
+        x = (uint8_t)(x + 6U);
+    }
+}
