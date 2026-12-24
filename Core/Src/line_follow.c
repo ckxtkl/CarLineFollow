@@ -20,9 +20,12 @@ static TIM_HandleTypeDef *s_tim = NULL;
 static LineFollow_Config_t s_cfg;
 
 static LineFollow_State_t s_state   = LINE_FOLLOW_STOPPED;
-static uint16_t           s_lost_ms = 0U;   /* 连续丢线累计时长 */
-static int8_t             s_last_err = 0;   /* 上一次偏差（丢线时用）*/
-static int8_t             s_pd_last  = 0;   /* 微分用：上上次偏差 */
+static uint16_t           s_lost_ms = 0U;    /* 连续丢线累计时长 */
+static int8_t             s_last_err = 0;    /* 上一次偏差（丢线时用）*/
+static int8_t             s_pd_last  = 0;    /* 微分用：上上次偏差 */
+static uint8_t            s_last_base = 75U; // 上一次基础速度
+static int8_t             s_fork_last = 0;   // 上一帧分叉方向
+static uint32_t           s_fork_start = 0;  // 分叉保护开始时间
 
 static TrackState s_track_state = TRACK_NORMAL;  	/* 当前赛道状态 */
 static uint32_t   s_forward_start = 0;              /* 	补走开始时间 */
@@ -198,9 +201,12 @@ void LineFollow_Start(void)
     s_lost_ms  = 0U;
     s_last_err = 0;
     s_pd_last  = 0;
+    s_last_base = 75U;
     s_track_state = TRACK_NORMAL;
     s_ring_lock = 0;
     s_turn_lock = 0;
+    s_fork_last = 0;
+    s_fork_start = HAL_GetTick() - 300U;
 
     // 每次启动清除入环标志
     HAL_GPIO_WritePin(LED_STATUS_GPIO_Port,
@@ -291,13 +297,18 @@ LineFollow_State_t LineFollow_Update(void)
     }
 
     /* ---------- 环岛入口识别 ---------- */
-    if (s_track_state == TRACK_NORMAL && status == HAL_OK && !s_ring_lock){
+    if (s_track_state == TRACK_NORMAL &&
+        status == HAL_OK && !s_ring_lock){
 
-        //判断分叉并避免抢占十字路口的判断
-        int8_t side = (cnt < 7U) ? fork_side(raw) : 0; 
+        int8_t side = (cnt < 7U) ? fork_side(raw) : 0;
 
-        // 检测到分叉
+        // 检测到分叉，刷新直角禁用时间
         if (side != 0){
+            s_fork_start = HAL_GetTick();
+        }
+
+        // 连续两帧检测到同侧分叉
+        if (side != 0 && side == s_fork_last){
             s_ring_side = side;
             s_ring_start = HAL_GetTick();
             s_ring_count = 0;
@@ -306,6 +317,11 @@ LineFollow_State_t LineFollow_Update(void)
             s_state = LINE_FOLLOW_RUNNING;
             s_lost_ms = 0;
         }
+
+        s_fork_last = side;
+    }
+    else{
+        s_fork_last = 0;
     }
     
 
@@ -316,8 +332,9 @@ LineFollow_State_t LineFollow_Update(void)
 
     /* ---------- 直角识别 ---------- */
     if (s_track_state == TRACK_NORMAL && status == HAL_OK){
-        // 未锁定时才允许识别直角
-        if (!s_turn_lock){
+        // 直角未锁定且最近300ms没有检测到分叉
+        if (!s_turn_lock && !s_ring_lock &&
+            HAL_GetTick() - s_fork_start >= 300U){
             s_track_state = search_90(raw, s_black);
         }
 
@@ -384,9 +401,14 @@ LineFollow_State_t LineFollow_Update(void)
                         s_turn_lock = 1;
                         s_turn_lock_start = HAL_GetTick();
 
-                        // 清除速度环积分，停止当前转向指令
-                        drive(0, 0);
-                        return s_state;
+                        // 直角出弯重新加速
+                        s_last_base = 50U;
+
+                        // 清除转向期间积累的速度环积分
+                        Speed_Init();
+
+                        // 退出状态机，本周期直接执行后面的PD循迹
+                        break;
                     }
                 }
                 else{
@@ -491,10 +513,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(0, 60);
+                drive(0, 70);
             }
             else{
-                drive(60, 0);
+                drive(70, 0);
             }
 
             return s_state;
@@ -618,6 +640,29 @@ LineFollow_State_t LineFollow_Update(void)
 
     /* 混合律：60% 线性 + 40% 平方，范围 -49 ~ +49 */
     ae = (e < 0) ? (int16_t)(-e) : e;
+    /* 动态调速：偏差越大，基础速度越低 */
+    if (cnt > 0U)
+    {
+        if (ae == 0)
+        {
+            base = 95U;  // 直道高速
+        }
+        else if (ae == 1)
+        {
+            base = 80U;   // 小幅纠偏
+        }
+        else
+        {
+            base = 65U;   // 弯道减速
+        }
+    }
+    /* 平滑加速，减速不受限制 */
+    if (base > s_last_base + 5U)
+    {
+        base = s_last_base + 5U;
+    }
+
+    s_last_base = base;
     sq = (int16_t)((e * 3) + ((e * ae * 4) / 7));
     t  = ((int32_t)sq * (int32_t)s_cfg.turn_max) / 49;
 
@@ -632,21 +677,24 @@ LineFollow_State_t LineFollow_Update(void)
     left  = (int16_t)base + turn;
     right = (int16_t)base - turn;
 
-    /* 偏差达到阈值 → 直接原地转（一侧正、一侧反）*/
-    if (e >= LINE_FOLLOW_SPIN_ERR)
+    /* 环岛内部仅使用普通PD循迹 */
+    if (s_track_state != TRACK_RING_FOLLOW)
     {
-        left  =  LINE_FOLLOW_SPIN_SPEED;
-        right = -LINE_FOLLOW_SPIN_SPEED;
-    }
-    else if (e <= -LINE_FOLLOW_SPIN_ERR)
-    {
-        left  = -LINE_FOLLOW_SPIN_SPEED;
-        right =  LINE_FOLLOW_SPIN_SPEED;
+        if (e >= LINE_FOLLOW_SPIN_ERR)
+        {
+            left  =  LINE_FOLLOW_SPIN_SPEED;
+            right = -LINE_FOLLOW_SPIN_SPEED;
+        }
+        else if (e <= -LINE_FOLLOW_SPIN_ERR)
+        {
+            left  = -LINE_FOLLOW_SPIN_SPEED;
+            right =  LINE_FOLLOW_SPIN_SPEED;
+        }
     }
 
     /* 上限 */
-    if (left  > 100) left  = 100;
-    if (right > 100) right = 100;
+    if (left  > 120) left  = 120;
+    if (right > 120) right = 120;
 
     /* 下限 */
     if (left  < (int16_t)s_cfg.min_run) left  = (int16_t)s_cfg.min_run;
