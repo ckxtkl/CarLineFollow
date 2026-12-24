@@ -347,9 +347,11 @@ LineFollow_State_t LineFollow_Update(void)
         // 如果识别到了直角，记录补走开始时间
         if(s_track_state == TRACK_FORWARD_90_LEFT){
             s_forward_start = HAL_GetTick();
+            s_left_old_line = 0;
         }
         else if(s_track_state == TRACK_FORWARD_90_RIGHT){
             s_forward_start = HAL_GetTick();
+            s_left_old_line = 0;
         }
 
     }
@@ -359,31 +361,37 @@ LineFollow_State_t LineFollow_Update(void)
         case TRACK_FORWARD_90_LEFT:
         case TRACK_FORWARD_90_RIGHT:
 
-            // 补走期间检测到八路全白，立即转向
-            if (status == HAL_OK && ((~raw & 0x3CU) == 0U)){
+            // 第一阶段：等待中间四路离开黑线
+            if (!s_left_old_line){
+                if (status == HAL_OK && ((~raw & 0x3CU) == 0U)){
+                    s_left_old_line = 1;
+                    s_forward_start = HAL_GetTick();
+                }
+                else if (HAL_GetTick() - s_forward_start >= 200U){
+                    s_track_state = TRACK_NORMAL;
+                    s_pd_last = (int8_t)err;
+                    break;
+                }
+            }
+
+            // 第二阶段：离开黑线后额外补走60ms
+            if (s_left_old_line &&
+                HAL_GetTick() - s_forward_start >= 60U){
+
                 if (s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
-                    drive(-75, 75);
+                    drive(-85, 85);
                 }
                 else{
                     s_track_state = TRACK_90_RIGHT;
-                    drive(75, -75);
+                    drive(85, -85);
                 }
 
                 s_turn_start = HAL_GetTick();
-                s_left_old_line = 1;
                 s_capture_count = 0;
                 return s_state;
             }
 
-            // 补走200ms仍未确认直角，恢复普通循迹
-            if (HAL_GetTick() - s_forward_start >= 200U){
-                s_track_state = TRACK_NORMAL;
-                s_pd_last = (int8_t)err;
-                break;
-            }
-
-            // 继续向前补走
             drive(40, 40);
             return s_state;
         case TRACK_90_LEFT:
@@ -434,9 +442,9 @@ LineFollow_State_t LineFollow_Update(void)
             }
             // 控制转向方向
             if (s_track_state == TRACK_90_LEFT)
-                drive(-75, 75);
+                drive(-85, 85);
             else
-                drive(75, -75);
+                drive(85, -85);
 
             return s_state;
 
@@ -687,7 +695,7 @@ LineFollow_State_t LineFollow_Update(void)
     t += (int32_t)de * (int32_t)s_cfg.kd_gain;
 
     // 小偏差时减弱纠偏，减少直道摆动
-    if (ae <= 1){
+    if (ae <= 1 && !s_turn_lock){
         t /= 2;
     }
 
