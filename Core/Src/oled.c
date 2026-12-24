@@ -208,7 +208,7 @@ void OLED_ShowString(uint8_t x, uint8_t page, const char *str)
     }
 }
 
-/* 6×16 双倍高字：占 page 和 page+1 两页（page 必须为偶数） */
+/* 6x8 的字库里每个字上下拉一倍，占 page 和 page+1（page 只能 0/2/4/6） */
 void OLED_ShowString16(uint8_t x, uint8_t page, const char *str)
 {
     uint8_t c, ch, g, col, lo, hi;
