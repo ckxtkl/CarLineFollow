@@ -404,7 +404,7 @@ LineFollow_State_t LineFollow_Update(void)
                     s_capture_count = 0;
                 }
                 // 中间两路捕获新黑线
-                else if (s_left_old_line &&
+               else if (s_left_old_line &&
                         (black & 0x18U) &&
                         err >= -1 && err <= 1){
                     s_capture_count++;
@@ -666,7 +666,7 @@ LineFollow_State_t LineFollow_Update(void)
         }
         else if (ae == 1)
         {
-            base = 100U;   // 小幅纠偏
+            base = 120U;   // 小幅纠偏
         }   
         else
         {
@@ -674,9 +674,9 @@ LineFollow_State_t LineFollow_Update(void)
         }
     }
     /* 平滑加速，减速不受限制 */
-    if (base > s_last_base + 5U)
+    if (base > s_last_base + 10U)
     {
-        base = s_last_base + 5U;
+        base = s_last_base + 10U;
     }
 
     s_last_base = base;
