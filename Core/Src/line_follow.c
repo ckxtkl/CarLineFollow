@@ -662,15 +662,15 @@ LineFollow_State_t LineFollow_Update(void)
     {
         if (ae == 0)
         {
-            base = 95U;  // 直道高速
+            base = 120U;  // 直道高速
         }
         else if (ae == 1)
         {
-            base = 80U;   // 小幅纠偏
-        }
+            base = 100U;   // 小幅纠偏
+        }   
         else
         {
-            base = 65U;   // 弯道减速
+            base = 70U;   // 弯道减速
         }
     }
     /* 平滑加速，减速不受限制 */
@@ -685,6 +685,11 @@ LineFollow_State_t LineFollow_Update(void)
 
     /* 微分项 */
     t += (int32_t)de * (int32_t)s_cfg.kd_gain;
+
+    // 小偏差时减弱纠偏，减少直道摆动
+    if (ae <= 1){
+        t /= 2;
+    }
 
     /* 限幅 */
     if (t >  (int32_t)s_cfg.turn_max) t =  (int32_t)s_cfg.turn_max;
