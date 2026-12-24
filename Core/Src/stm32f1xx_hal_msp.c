@@ -130,20 +130,6 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef* hi2c)
     /* USER CODE END I2C1_MspInit 1 */
 
   }
-  else if (hi2c->Instance == I2C2)
-  {
-    /* OLED 用的 I2C2：PB10 = SCL，PB11 = SDA */
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-
-    GPIO_InitStruct.Pin   = GPIO_PIN_10 | GPIO_PIN_11;
-    GPIO_InitStruct.Mode  = GPIO_MODE_AF_OD;
-    GPIO_InitStruct.Pull  = GPIO_PULLUP;      /* 内部弱上拉；模块自带上拉更好 */
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-    __HAL_RCC_I2C2_CLK_ENABLE();
-    /* 用轮询方式，不开中断 */
-  }
 
 }
 

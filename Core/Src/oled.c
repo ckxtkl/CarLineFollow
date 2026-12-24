@@ -164,20 +164,6 @@ void OLED_Clear(void)
     memset(s_gram, 0x00, sizeof(s_gram));
 }
 
-void OLED_FlushPage(uint8_t page)
-{
-    uint8_t cmds[3];
-
-    if (!s_ready || page >= (uint8_t)OLED_PAGES) return;
-
-    cmds[0] = (uint8_t)(0xB0U | page);   /* 页地址 */
-    cmds[1] = 0x00U;                    /* 列低 4 位 */
-    cmds[2] = 0x10U;                    /* 列高 4 位 */
-
-    if (oled_write(0x00U, cmds, 3U) != HAL_OK) return;
-    (void)oled_write(0x40U, s_gram[page], (uint16_t)OLED_WIDTH);
-}
-
 /* 分块发一页：chunk 0~3，每块 32 字节（每次先重设页和列，断了也不怕） */
 void OLED_FlushChunk(uint8_t page, uint8_t chunk)
 {
@@ -197,10 +183,11 @@ void OLED_FlushChunk(uint8_t page, uint8_t chunk)
 
 void OLED_Refresh(void)
 {
-    uint8_t p;
+    uint8_t p, c;
+
     for (p = 0U; p < (uint8_t)OLED_PAGES; p++)
     {
-        OLED_FlushPage(p);
+        for (c = 0U; c < 4U; c++) OLED_FlushChunk(p, c);
     }
 }
 
