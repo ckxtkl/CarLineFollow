@@ -28,6 +28,7 @@ uint8_t OLED_IsReady(void);                 /* 1 = 屏在线并且初始化成�
 void OLED_Clear(void);                      /* 清帧缓冲（不发 I2C） */
 void OLED_Refresh(void);                    /* 整屏发送：8 页连续发（阻塞，约 8×3ms @400k）*/
 void OLED_FlushPage(uint8_t page);          /* 只发一页（128 字节，约 3ms @400k）*/
+void OLED_FlushChunk(uint8_t page, uint8_t chunk); /* 发一页里的一块（32 字节，约 0.8ms）*/
 void OLED_ShowString(uint8_t x, uint8_t page, const char *str); /* 6×8 等宽字，x 像素，page 0~7 */
 void OLED_ShowString16(uint8_t x, uint8_t page, const char *str); /* 大字（6x16），page 只能 0/2/4/6 */
 

@@ -178,6 +178,23 @@ void OLED_FlushPage(uint8_t page)
     (void)oled_write(0x40U, s_gram[page], (uint16_t)OLED_WIDTH);
 }
 
+/* 分块发一页：chunk 0~3，每块 32 字节（每次先重设页和列，断了也不怕） */
+void OLED_FlushChunk(uint8_t page, uint8_t chunk)
+{
+    uint8_t cmds[3];
+    uint8_t col;
+
+    if (!s_ready || page >= (uint8_t)OLED_PAGES || chunk >= 4U) return;
+
+    col = (uint8_t)(chunk * 32U);
+    cmds[0] = (uint8_t)(0xB0U | page);
+    cmds[1] = (uint8_t)(col & 0x0FU);
+    cmds[2] = (uint8_t)(0x10U | (col >> 4));
+
+    if (oled_write(0x00U, cmds, 3U) != HAL_OK) return;
+    (void)oled_write(0x40U, &s_gram[page][col], 32U);
+}
+
 void OLED_Refresh(void)
 {
     uint8_t p;

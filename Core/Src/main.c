@@ -69,9 +69,10 @@ volatile uint8_t  g_started = 0;
 
 static uint32_t s_t_last = 0U;
 static uint8_t  s_key_prev = 1U;
-static uint8_t  s_oled_page = 0U;
 static uint8_t  s_oled_cnt  = 0U;
-static uint8_t  s_flush_pend = 0U;   /* 这一拍要刷一页（等 I2C1 空了再刷） */
+static uint8_t  s_flush_on = 0U;      /* 有一屏还没发完 */
+static uint8_t  s_flush_page = 0U;
+static uint8_t  s_flush_chunk = 0U;
 
 // 赛道状态切换记录，停车后给 OLED 复盘用
 #define HIST_N   5U
@@ -270,7 +271,7 @@ int main(void)
           char line[30];
 
           s_oled_cnt++;
-          if (s_oled_cnt >= 10U)
+          if ((s_oled_cnt >= 10U) && (s_flush_on == 0U))
           {
             s_oled_cnt = 0U;
             OLED_Clear();
@@ -343,18 +344,26 @@ int main(void)
               if (n == 0U)
                 OLED_ShowString16(0U, 0U, "NO HISTORY");
             }
-          }
 
-          s_flush_pend = 1U;       /* 打标记，等 I2C1 空闲时再刷 */
+            s_flush_on = 1U;        /* 开始发这一屏 */
+            s_flush_page = 0U;
+            s_flush_chunk = 0U;
+          }
         }
       }
 
-      /* 和循迹共用 I2C1：等它空闲（State == READY）才写 OLED */
-      if (s_flush_pend && OLED_IsReady() && (hi2c1.State == HAL_I2C_STATE_READY))
+      /* 和循迹共用 I2C1：等它空闲才写；一次只发 32 字节（约 0.8ms） */
+      if (s_flush_on && OLED_IsReady() && (hi2c1.State == HAL_I2C_STATE_READY))
       {
-        s_flush_pend = 0U;
-        OLED_FlushPage(s_oled_page);
-        s_oled_page = (uint8_t)((s_oled_page + 1U) & 7U);
+        OLED_FlushChunk(s_flush_page, s_flush_chunk);
+
+        s_flush_chunk++;
+        if (s_flush_chunk >= 4U)
+        {
+          s_flush_chunk = 0U;
+          s_flush_page++;
+          if (s_flush_page >= (uint8_t)OLED_PAGES) s_flush_on = 0U;
+        }
       }
 
       HAL_Delay(1U);
