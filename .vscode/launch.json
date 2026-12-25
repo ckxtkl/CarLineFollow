@@ -1,10 +1,26 @@
 {
   "version": "0.2.0",
   "configurations": [
+    
     {
       "type": "stlinkgdbtarget",
       "request": "launch",
-      "name": "CarLineFollow ST-Link (41234)",
+      "name": "STM32Cube: Launch ST-Link GDB Server",
+      "origin": "snippet",
+      "cwd": "${workspaceFolder}",
+      "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+      "runEntry": "main",
+      "imagesAndSymbols": [
+        {
+          "imageFileName": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}"
+        }
+      ]
+    },
+
+    {
+      "type": "stlinkgdbtarget",
+      "request": "launch",
+      "name": "CarLineFollow ST-Link (32100)",
       "origin": "snippet",
       "cwd": "${workspaceFolder}",
       "preBuild": "${command:st-stm32-ide-debug-launch.build}",
@@ -14,7 +30,7 @@
           "imageFileName": "${workspaceFolder}/build/Debug/CarLineFollow.elf"
         }
       ],
-      "serverPort": "41234"
+      "serverPort": "32100"
     }
   ]
 }

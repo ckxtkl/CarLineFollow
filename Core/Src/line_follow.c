@@ -31,7 +31,6 @@ static TrackState s_track_state = TRACK_NORMAL;  	/* 当前赛道状态 */
 static uint32_t   s_forward_start = 0;              /* 	补走开始时间 */
 static uint32_t   s_turn_start = 0;                 /* 	转向开始时间 */
 static uint8_t    s_left_old_line = 0;              /* 是否已经离开原有黑线 */
-static uint8_t    s_capture_count = 0;              /* 连续捕获黑线次数 */
 static uint8_t    s_turn_lock = 0;                    // 直角防重复识别锁
 static uint32_t   s_turn_lock_start = 0;              // 锁定开始时间
 
@@ -71,8 +70,18 @@ static void drive(int16_t left, int16_t right)
 /* ---------- 内部：丢线搜索 ---------- */
 static void enter_search(void)
 {
-    int16_t inner = -(int16_t)(s_cfg.search_speed / 2);   /* 反转 */
-    int16_t outer = s_cfg.search_speed;
+    // 环岛内提高丢线搜索速度
+    int16_t outer = (s_track_state == TRACK_RING_FOLLOW)
+                    ? 100 : s_cfg.search_speed;
+
+    // 环岛大偏差丢线后，短暂保持高速转向
+    if (s_track_state == TRACK_RING_FOLLOW &&
+        s_lost_ms <= 20U &&
+        (s_last_err <= -5 || s_last_err >= 5)){
+        outer = 120;
+    }
+
+    int16_t inner = -(outer / 2);
 
     if (s_last_err < 0)
     {
@@ -326,7 +335,7 @@ LineFollow_State_t LineFollow_Update(void)
     
 
     /* ---------- 直角防重复识别 ---------- */
-    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 1200U){
+    if (s_turn_lock && HAL_GetTick() - s_turn_lock_start >= 750U){
         s_turn_lock = 0;
     }
 
@@ -374,25 +383,24 @@ LineFollow_State_t LineFollow_Update(void)
                 }
             }
 
-            // 第二阶段：离开黑线后额外补走190ms
+            // 第二阶段：离开黑线后额外补走10ms
             if (s_left_old_line &&
-                HAL_GetTick() - s_forward_start >= 190U){
+                HAL_GetTick() - s_forward_start >= 10U){
 
                 if (s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
-                    drive(-115, 115);
+                    drive(-110, 110);
                 }
                 else{
                     s_track_state = TRACK_90_RIGHT;
-                    drive(115, -115);
+                    drive(110, -110);
                 }
 
                 s_turn_start = HAL_GetTick();
-                s_capture_count = 0;
                 return s_state;
             }
 
-            drive(60, 60);
+            drive(80, 80);
             return s_state;
         case TRACK_90_LEFT:
         case TRACK_90_RIGHT:
@@ -402,49 +410,47 @@ LineFollow_State_t LineFollow_Update(void)
                 return s_state;
             }
 
-            // 黑线捕获逻辑
+            // 首次捕获中心黑线，立即恢复循迹
             if (status == HAL_OK){
                 uint8_t black = (uint8_t)~raw;
 
-                /// 中间四路全部离开旧黑线
-                if ((black & 0x3C) == 0){
-                    s_left_old_line = 1;
-                    s_capture_count = 0;
-                }
-                // 中间两路捕获新黑线
-               else if (s_left_old_line &&
-                        (black & 0x18U) &&
-                        err >= -1 && err <= 1){
-                    s_capture_count++;
+                if (s_left_old_line &&
+                    (black & 0x18U) &&
+                    err >= -1 && err <= 1){
 
-                    if (s_capture_count >= 2){
-                        s_track_state = TRACK_NORMAL;
-                        s_pd_last = (int8_t)err;
-                        s_last_err = (int8_t)err;
+                    s_track_state = TRACK_NORMAL;
+                    s_pd_last = (int8_t)err;
+                    s_last_err = (int8_t)err;
 
-                        // 直角转向完成，暂时禁止重复识别
-                        s_turn_lock = 1;
-                        s_turn_lock_start = HAL_GetTick();
+                    // 防止重复识别直角
+                    s_turn_lock = 1;
+                    s_turn_lock_start = HAL_GetTick();
 
-                        // 直角出弯重新加速
-                        s_last_base = 50U;
+                    // 出弯重新加速
+                    s_last_base = 100U;
 
-                        // 清除转向期间积累的速度环积分
-                        Speed_Init();
+                    // 清除速度环积分
+                    Speed_Init();
 
-                        // 退出状态机，本周期直接执行后面的PD循迹
-                        break;
-                    }
-                }
-                else{
-                    s_capture_count = 0;
+                    // 本周期直接恢复PD循迹
+                    break;
                 }
             }
-            // 控制转向方向
-            if (s_track_state == TRACK_90_LEFT)
-                drive(-95, 95);
+
+            // 分段控制转向速度
+            int16_t spin;
+
+            if (cnt == 0U)
+                spin = 120;
+            else if (err >= -5 && err <= 5)
+                spin = 35;
             else
-                drive(95, -95);
+                spin = 50;
+
+            if (s_track_state == TRACK_90_LEFT)
+                drive(-spin, spin);
+            else
+                drive(spin, -spin);
 
             return s_state;
 
@@ -516,8 +522,8 @@ LineFollow_State_t LineFollow_Update(void)
             if (status == HAL_OK){
                 uint8_t runs = count_black_runs(raw);
 
-                // 入环至少500ms后，检测中间是否重新捕获单段黑线
-            if (HAL_GetTick() - s_ring_start >= 500U &&
+                // 入环至少380ms后，检测中间是否重新捕获单段黑线
+                if (HAL_GetTick() - s_ring_start >= 380U &&
                 runs == 1U && cnt <= 3U &&
                 ((~raw & 0x18U) != 0U)){
                     s_ring_count++;
@@ -538,10 +544,10 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 根据环岛方向差速入环
             if (s_ring_side < 0){
-                drive(0, 70);
+                drive(0, 95);
             }
             else{
-                drive(70, 0);
+                drive(95, 0);
             }
 
             return s_state;
@@ -549,8 +555,17 @@ LineFollow_State_t LineFollow_Update(void)
         case TRACK_RING_FOLLOW:
             // 入环500ms后才允许识别出口
             if (HAL_GetTick() - s_ring_start >= 500U && status == HAL_OK){
-                // 检测反方向分叉
-                if (cnt < 7U && fork_side(raw) == -s_ring_side){
+                // 检测环岛出口方向的分叉
+                uint8_t black = (uint8_t)~raw;
+
+                // 保留中间两路及出口方向三路
+                uint8_t exit_raw = (uint8_t)(raw |
+                    (s_ring_side < 0 ? 0xE0U : 0x07U));
+
+                if (cnt < 7U &&
+                    (black & 0x18U) &&
+                    count_black_runs(raw) == 2U &&
+                    count_black_runs(exit_raw) == 2U){
                     s_ring_count++;
                 }
                 else{
@@ -586,7 +601,7 @@ LineFollow_State_t LineFollow_Update(void)
                     s_exit_turning = 1;
                 }
                 else{
-                    drive(50, 50);
+                    drive(90, 90);
                     return s_state;
                 }
             }
@@ -614,9 +629,9 @@ LineFollow_State_t LineFollow_Update(void)
 
             // 差速转向，回到主线
             if (s_ring_side < 0)
-                drive(22, 70);
+                drive(35, 98);
             else
-                drive(70, 22);
+                drive(98, 35);
 
             return s_state;
 
@@ -630,7 +645,11 @@ LineFollow_State_t LineFollow_Update(void)
         s_lost_ms = (uint16_t)(s_lost_ms + 10U);
         de = 0;
 
-        if (s_lost_ms >= s_cfg.lost_ms)
+        // 环岛内提前进入丢线搜索
+        uint16_t lost_limit = (s_track_state == TRACK_RING_FOLLOW)
+                            ? 10U : s_cfg.lost_ms;
+
+        if (s_lost_ms >= lost_limit)
         {
             /* 长时间丢线：原地旋转搜索 */
             s_state = LINE_FOLLOW_SEARCHING;
@@ -642,7 +661,7 @@ LineFollow_State_t LineFollow_Update(void)
         /* 短暂丢线：沿用上次偏差，速度减半 */
         s_state = LINE_FOLLOW_RUNNING;
         e    = s_last_err;
-        base = (uint8_t)(s_cfg.base_speed / 2U);
+        base = 80U;
     }
     else
     {
@@ -670,21 +689,25 @@ LineFollow_State_t LineFollow_Update(void)
     {
         if (ae == 0)
         {
-            base = 120U;  // 直道高速
+            base = 125U;  // 直道高速
         }
         else if (ae == 1)
         {
-            base = 120U;   // 小幅纠偏
+            base = (s_track_state == TRACK_RING_FOLLOW) ? 114U : 125U;
         }   
         else
         {
-            base = 70U;   // 弯道减速
+            // 环岛保持原速度，普通弯道提速
+            base = (s_track_state == TRACK_RING_FOLLOW) ? 100U : 115U;
         }
     }
     /* 平滑加速，减速不受限制 */
-    if (base > s_last_base + 10U)
+    uint8_t step = (s_track_state == TRACK_NORMAL &&
+                ae <= 1 && cnt > 0U) ? 20U : 10U;
+
+    if (base > s_last_base + step)
     {
-        base = s_last_base + 10U;
+        base = s_last_base + step;
     }
 
     s_last_base = base;
@@ -692,11 +715,26 @@ LineFollow_State_t LineFollow_Update(void)
     t  = ((int32_t)sq * (int32_t)s_cfg.turn_max) / 49;
 
     /* 微分项 */
-    t += (int32_t)de * (int32_t)s_cfg.kd_gain;
+    if (ae >= 2){
+                t += (int32_t)de * (int32_t)s_cfg.kd_gain;
+                }
 
     // 小偏差时减弱纠偏，减少直道摆动
-    if (ae <= 1 && !s_turn_lock){
+    if (ae <= 1){
         t /= 2;
+    }
+
+    // 环岛内动态加强纠偏
+    if (s_track_state == TRACK_RING_FOLLOW && ae >= 2){
+        // 黑线正在向外侧移动，提前加强转向
+        if (ae <= 3 && e * de > 0 &&
+            de >= -ae && de <= ae){
+            t = t * 2;
+        }
+        // 偏差稳定或仍然较大时加强纠偏
+        else if (ae > 3 || e * de >= 0){
+            t = t * 3 / 2;
+        }
     }
 
     /* 限幅 */
@@ -710,25 +748,41 @@ LineFollow_State_t LineFollow_Update(void)
     /* 环岛内部仅使用普通PD循迹 */
     if (s_track_state != TRACK_RING_FOLLOW)
     {
-        if (e >= LINE_FOLLOW_SPIN_ERR)
-        {
+        // 中等偏差：保持前进的同时急转
+        if (ae == 4 && cnt > 0U){
+            if (e > 0){
+                left  = 90;
+                right = -30;
+            }
+            else{
+                left  = -30;
+                right = 90;
+            }
+        }
+        // 大偏差：原地旋转
+        else if (e >= LINE_FOLLOW_SPIN_ERR){
             left  =  LINE_FOLLOW_SPIN_SPEED;
             right = -LINE_FOLLOW_SPIN_SPEED;
         }
-        else if (e <= -LINE_FOLLOW_SPIN_ERR)
-        {
+        else if (e <= -LINE_FOLLOW_SPIN_ERR){
             left  = -LINE_FOLLOW_SPIN_SPEED;
             right =  LINE_FOLLOW_SPIN_SPEED;
         }
     }
 
     /* 上限 */
-    if (left  > 120) left  = 120;
-    if (right > 120) right = 120;
+    if (left  > 125) left  = 125;
+    if (right > 125) right = 125;
 
     /* 下限 */
     if (left  < (int16_t)s_cfg.min_run) left  = (int16_t)s_cfg.min_run;
     if (right < (int16_t)s_cfg.min_run) right = (int16_t)s_cfg.min_run;
+
+    // 环岛内限制反转速度，保留前进速度
+    if (s_track_state == TRACK_RING_FOLLOW && cnt > 0U){
+        if (left < -60)  left = -60;
+        if (right < -60) right = -60;
+    }
 
     drive(left, right);
 

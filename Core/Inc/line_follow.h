@@ -77,7 +77,7 @@ typedef enum{
 #define LINE_FOLLOW_DEF_LOST_MS        80U
 
 /* |偏差| 达到这个值 → 直接原地转（一侧反转）*/
-#define LINE_FOLLOW_SPIN_ERR           3
+#define LINE_FOLLOW_SPIN_ERR           4
 #define LINE_FOLLOW_SPIN_SPEED         60
 
 /* ---------- 接口 ---------- */
