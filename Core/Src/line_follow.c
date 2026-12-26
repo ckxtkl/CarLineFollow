@@ -76,12 +76,20 @@ static void enter_search(void)
 
     // 环岛大偏差丢线后，短暂保持高速转向
     if (s_track_state == TRACK_RING_FOLLOW &&
-        s_lost_ms <= 20U &&
+        s_lost_ms <= 60U &&
         (s_last_err <= -5 || s_last_err >= 5)){
         outer = 120;
     }
 
-    int16_t inner = -(outer / 2);
+    int16_t inner = (s_track_state == TRACK_RING_FOLLOW)
+                ? -(outer * 7 / 10)
+                : -(outer / 2);
+
+    // 岛内丢线初期加强反转，减少前冲
+    if (s_track_state == TRACK_RING_FOLLOW &&
+        s_lost_ms <= 60U){
+        inner = -(outer * 3 / 4);
+    }
 
     if (s_last_err < 0)
     {
@@ -383,24 +391,22 @@ LineFollow_State_t LineFollow_Update(void)
                 }
             }
 
-            // 第二阶段：离开黑线后额外补走10ms
-            if (s_left_old_line &&
-                HAL_GetTick() - s_forward_start >= 10U){
+            if (s_left_old_line){
 
                 if (s_track_state == TRACK_FORWARD_90_LEFT){
                     s_track_state = TRACK_90_LEFT;
-                    drive(-110, 110);
+                    drive(-100, 100);
                 }
                 else{
                     s_track_state = TRACK_90_RIGHT;
-                    drive(110, -110);
+                    drive(100, -100);
                 }
 
                 s_turn_start = HAL_GetTick();
                 return s_state;
             }
 
-            drive(80, 80);
+            drive(50, 50);
             return s_state;
         case TRACK_90_LEFT:
         case TRACK_90_RIGHT:
@@ -601,7 +607,7 @@ LineFollow_State_t LineFollow_Update(void)
                     s_exit_turning = 1;
                 }
                 else{
-                    drive(90, 90);
+                    drive(80, 80);
                     return s_state;
                 }
             }
@@ -778,8 +784,13 @@ LineFollow_State_t LineFollow_Update(void)
     if (left  < (int16_t)s_cfg.min_run) left  = (int16_t)s_cfg.min_run;
     if (right < (int16_t)s_cfg.min_run) right = (int16_t)s_cfg.min_run;
 
-    // 环岛内限制反转速度，保留前进速度
+    // 岛内偏差较大且仍在远离黑线时提前急转
     if (s_track_state == TRACK_RING_FOLLOW && cnt > 0U){
+        if (ae >= 3 && e * de >= 0 && count_black_runs(raw) == 1U){
+            if (e > 0 && right > -50) right = -50;
+            if (e < 0 && left > -50) left = -50;
+        }
+
         if (left < -60)  left = -60;
         if (right < -60) right = -60;
     }
